@@ -1,0 +1,34 @@
+[package]
+name = "porol"
+version = "0.1.0"
+edition.workspace = true
+
+[lib]
+name = "porol_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+# 업데이트 키트(release.ps1)가 `PoroL.exe`를 찾는다.
+[[bin]]
+name = "PoroL"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+data = { path = "../crates/data" }
+domain.workspace = true
+lcu.workspace = true
+reqwest.workspace = true
+tokio = { workspace = true, features = ["fs"] }
+tauri = { version = "2", features = ["tray-icon"] }
+poro_update = { path = "../updater-kit" }
+serde.workspace = true
+serde_json.workspace = true
+tempfile = "3"
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

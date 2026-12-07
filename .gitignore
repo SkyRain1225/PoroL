@@ -1,0 +1,13 @@
+/target/
+target/
+node_modules/
+dist/
+.codex-runs/
+/STATE.md
+/HANDOVER.md
+/mocks/
+*.key
+*.pem
+*.pfx
+.env*
+src-tauri/gen/

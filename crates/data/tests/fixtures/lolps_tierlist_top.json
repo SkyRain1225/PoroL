@@ -1,0 +1,35 @@
+{
+  "status": "success",
+  "data": [
+    {
+      "championId": 86,
+      "pickRate": "8.20",
+      "banRate": "2.05",
+      "winRate": "51.59",
+      "opTier": 1,
+      "ranking": 1,
+      "count": 1200,
+      "championInfo": {"nameKr": "가렌", "nameUs": "Garen", "nameCn": "盖伦"}
+    },
+    {
+      "championId": 122,
+      "pickRate": "7.50",
+      "banRate": "12.40",
+      "winRate": "51.12",
+      "opTier": 2,
+      "ranking": 2,
+      "count": 1100,
+      "championInfo": {"nameKr": "다리우스", "nameUs": "Darius", "nameCn": "德莱厄斯"}
+    },
+    {
+      "championId": 24,
+      "pickRate": "4.15",
+      "banRate": "0.00",
+      "winRate": "50.77",
+      "opTier": 2,
+      "ranking": 3,
+      "count": 605,
+      "championInfo": {"nameKr": "잭스", "nameUs": "Jax", "nameCn": "贾克斯"}
+    }
+  ]
+}

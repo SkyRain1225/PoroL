@@ -1,0 +1,210 @@
+#![forbid(unsafe_code)]
+
+mod apply_queue;
+mod credentials;
+pub mod item_sets;
+mod pick;
+pub mod ready_check;
+pub mod runes;
+pub mod spells;
+pub mod ws;
+
+pub use credentials::{
+    LcuCredentials, LcuToken, parse_command_line, parse_lockfile, read_lockfile,
+};
+pub use pick::{ChampSelectPick, GameKind, GameflowSession, PickLane};
+
+use async_trait::async_trait;
+use domain::ChampSelectSession;
+use reqwest::{
+    Client, Method, Request, Url,
+    header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue},
+    redirect::Policy,
+};
+use thiserror::Error;
+
+pub type Result<T> = std::result::Result<T, LcuError>;
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum LcuError {
+    #[error("could not read the LCU lockfile")]
+    LockfileUnavailable,
+    #[error("invalid LCU lockfile")]
+    InvalidLockfile,
+    #[error("the LCU command line contains an unterminated quote")]
+    UnterminatedQuote,
+    #[error("the LCU app port is missing")]
+    MissingPort,
+    #[error("the LCU app port is invalid")]
+    InvalidPort,
+    #[error("the LCU authentication token is missing or empty")]
+    MissingToken,
+    #[error("the LCU command line repeats a credential argument")]
+    DuplicateCredential,
+    #[error("could not configure the loopback LCU client")]
+    ClientSetup,
+    #[error("could not read the LCU session")]
+    SessionUnavailable,
+}
+
+#[async_trait]
+pub trait LcuApi: Send + Sync {
+    async fn champ_select_session(&self) -> Result<Option<ChampSelectSession>>;
+}
+
+pub struct LcuClient {
+    http: Client,
+    champ_select_request: Request,
+}
+
+impl LcuClient {
+    pub fn new(credentials: LcuCredentials) -> Result<Self> {
+        // Keep this TLS client private and bind requests to the fixed loopback URL.
+        let http = Client::builder()
+            .use_rustls_tls()
+            .https_only(true)
+            .no_proxy()
+            .timeout(std::time::Duration::from_secs(3))
+            .redirect(Policy::none())
+            .danger_accept_invalid_certs(true)
+            .build()
+            .map_err(|_| LcuError::ClientSetup)?;
+        let mut champ_select_request = http
+            .get(format!(
+                "https://127.0.0.1:{}/lol-champ-select/v1/session",
+                credentials.port()
+            ))
+            .basic_auth("riot", Some(credentials.token().as_str()))
+            .build()
+            .map_err(|_| LcuError::ClientSetup)?;
+        if let Some(authorization) = champ_select_request.headers_mut().get_mut(AUTHORIZATION) {
+            authorization.set_sensitive(true);
+        }
+        Ok(Self {
+            http,
+            champ_select_request,
+        })
+    }
+
+    pub fn champ_select_endpoint(&self) -> &Url {
+        self.champ_select_request.url()
+    }
+
+    async fn request(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<reqwest::Response> {
+        let mut request = self
+            .champ_select_request
+            .try_clone()
+            .ok_or(LcuError::ClientSetup)?;
+        request.url_mut().set_path(path);
+        *request.method_mut() = method;
+        if let Some(json) = body {
+            request
+                .headers_mut()
+                .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            *request.body_mut() = Some(json.to_string().into());
+        }
+        self.http
+            .execute(request)
+            .await
+            .map_err(|_| LcuError::SessionUnavailable)
+    }
+
+    async fn get(&self, path: &str) -> Result<reqwest::Response> {
+        self.request(Method::GET, path, None).await
+    }
+
+    async fn write(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<()> {
+        let response = self.request(method, path, body).await?;
+        if !response.status().is_success() {
+            return Err(LcuError::SessionUnavailable);
+        }
+        Ok(())
+    }
+
+    pub async fn post(&self, path: &str, body: &serde_json::Value) -> Result<()> {
+        self.write(Method::POST, path, Some(body)).await
+    }
+
+    pub async fn delete(&self, path: &str, body: Option<&serde_json::Value>) -> Result<()> {
+        self.write(Method::DELETE, path, body).await
+    }
+
+    pub async fn phase(&self) -> Result<String> {
+        decode(self.get("/lol-gameflow/v1/gameflow-phase").await?).await
+    }
+
+    pub async fn gameflow(&self) -> Result<GameflowSession> {
+        decode(self.get("/lol-gameflow/v1/session").await?).await
+    }
+
+    pub async fn pick(&self, mode: GameKind) -> Result<Option<ChampSelectPick>> {
+        let response = self.get("/lol-champ-select/v1/session").await?;
+        let status = response.status();
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|_| LcuError::SessionUnavailable)?;
+        pick::parse_pick(status, &bytes, mode)
+    }
+}
+
+async fn decode<T: serde::de::DeserializeOwned>(response: reqwest::Response) -> Result<T> {
+    if !response.status().is_success() {
+        return Err(LcuError::SessionUnavailable);
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|_| LcuError::SessionUnavailable)?;
+    serde_json::from_slice(&bytes).map_err(|_| LcuError::SessionUnavailable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use domain::{ChampSelectPhase, ChampionId, Lane};
+
+    struct FakeLcu(Option<ChampSelectSession>);
+
+    #[async_trait]
+    impl LcuApi for FakeLcu {
+        async fn champ_select_session(&self) -> Result<Option<ChampSelectSession>> {
+            Ok(self.0.clone())
+        }
+    }
+
+    #[tokio::test]
+    async fn fake_api_can_report_a_session_or_its_absence() {
+        let session = ChampSelectSession {
+            phase: ChampSelectPhase::LockedIn,
+            my_champion: Some(ChampionId(22)),
+            my_lane: Some(Lane::Bottom),
+        };
+        let api: &dyn LcuApi = &FakeLcu(Some(session.clone()));
+        assert_eq!(api.champ_select_session().await.unwrap(), Some(session));
+        assert_eq!(FakeLcu(None).champ_select_session().await.unwrap(), None);
+    }
+
+    #[test]
+    fn client_prepares_only_the_https_loopback_endpoint() {
+        let credentials =
+            parse_command_line("--app-port=2999 --remoting-auth-token=fixture-only").unwrap();
+        let client = LcuClient::new(credentials).unwrap();
+        let endpoint = client.champ_select_endpoint();
+        assert_eq!(
+            endpoint.as_str(),
+            "https://127.0.0.1:2999/lol-champ-select/v1/session"
+        );
+        assert!(client.champ_select_request.headers()[AUTHORIZATION].is_sensitive());
+    }
+}

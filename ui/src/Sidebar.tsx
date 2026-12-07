@@ -1,0 +1,47 @@
+import riftIcon from './assets/modes/rift.png';
+import aramIcon from './assets/modes/aram.png';
+import arenaIcon from './assets/modes/arena.png';
+
+export type TierMode = 'rift' | 'aram' | 'arena';
+
+const modes = [
+  { id: 'rift', label: '소환사의 협곡', icon: riftIcon },
+  { id: 'aram', label: '칼바람 나락', icon: aramIcon },
+  { id: 'arena', label: '아레나', icon: arenaIcon },
+] as const;
+
+export const aramIconUrl = aramIcon;
+
+export function Sidebar({ mode, aramDisabled, onModeChange, settings = false, onSettings }: {
+  mode: TierMode;
+  aramDisabled: boolean;
+  onModeChange: (mode: TierMode) => void;
+  settings?: boolean;
+  onSettings: () => void;
+}) {
+  return (
+    <div className="tier-sidebar" role="group" aria-label="게임 모드 선택">
+      {modes.map(({ id, label, icon }) => (
+        <button
+          key={id}
+          type="button"
+          aria-label={label}
+          aria-pressed={!settings && mode === id}
+          disabled={id === 'aram' && aramDisabled}
+          onClick={() => onModeChange(id)}
+        >
+          <img src={icon} alt="" width={28} height={28} draggable={false} />
+          <span className="tier-sidebar-tip" aria-hidden="true">{label}</span>
+        </button>
+      ))}
+      <button type="button" className="tier-sidebar-settings" aria-label="설정" aria-pressed={settings} onClick={onSettings}>
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor"
+          strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+        <span className="tier-sidebar-tip" aria-hidden="true">설정</span>
+      </button>
+    </div>
+  );
+}

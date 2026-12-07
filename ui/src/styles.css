@@ -1,0 +1,4317 @@
+:root {
+  color-scheme: dark;
+  font-family: 'Pretendard Variable', system-ui, sans-serif;
+  color: #e9ecf1;
+  --app-background: #0f141f;
+  --title-bar-height: 32px;
+  background: var(--app-background);
+  --surface: #192030;
+  --border: #212937;
+  --muted: #9facc6;
+  --accent: #29b9ff;
+  --accent-surface: #00b0ff;
+  --good: #f0f0f3;
+  --bad: #f0f0f3;
+}
+
+/* 선택·눌림 전환 규격: 새 컨트롤도 같은 값을 쓴다. aria-pressed 버튼과 탭은 아래 규칙이 자동 적용. */
+:root { --select-motion: 120ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --select-motion: 0ms linear; }
+}
+
+/* :where라 우선순위 0 — 컴포넌트가 따로 정한 transition이 있으면 그쪽이 이긴다. */
+:where(button[aria-pressed], button[role='tab']) {
+  transition: background-color var(--select-motion), border-color var(--select-motion), color var(--select-motion),
+    box-shadow var(--select-motion), opacity var(--select-motion), filter var(--select-motion);
+}
+
+::-webkit-scrollbar {
+  width: 0.625rem;
+  height: 0.625rem;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 0.1875rem solid transparent;
+  border-radius: 999px;
+  background: #2a3549 content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: #9facc6;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  overflow: hidden;
+}
+
+body {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 0.125rem solid var(--accent);
+  outline-offset: 0.125rem;
+}
+
+::selection {
+  color: #0f141f;
+  background: #00b0ff;
+}
+
+.title-bar {
+  display: flex;
+  height: var(--title-bar-height);
+  background: var(--app-background);
+  border-bottom: 0.0625rem solid #1d273a;
+  user-select: none;
+}
+
+.title-bar button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 32px;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.title-bar button:enabled:not([aria-disabled="true"]):hover {
+  background: var(--surface);
+  color: #e9ecf1;
+}
+
+.title-bar button:focus-visible {
+  outline-offset: -3px;
+}
+
+.title-bar button:disabled,
+.title-bar button[aria-disabled="true"] {
+  cursor: default;
+}
+
+.title-bar button:disabled,
+.title-bar button[aria-disabled="true"]:not([data-loading]) {
+  opacity: .5;
+}
+
+.title-bar svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.title-bar-action svg {
+  stroke-width: 1.25;
+}
+
+.title-bar-drag {
+  flex: 1;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+.title-bar-drag:has(.title-bar-crumbs) {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.title-bar-crumbs {
+  min-width: 0;
+  margin-inline: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.title-bar-crumb,
+.title-bar-crumb-separator {
+  color: var(--muted);
+}
+
+.title-bar-crumb-separator {
+  font-weight: 400;
+  opacity: .5;
+  margin-inline: 4px;
+}
+
+.title-bar button.title-bar-crumb-link {
+  display: inline;
+  width: auto;
+  height: auto;
+  padding: 2px 4px;
+  margin-inline: -4px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.title-bar button.title-bar-crumb-link:enabled:hover {
+  background: transparent;
+  color: #e9ecf1;
+}
+
+.title-bar button.title-bar-window {
+  width: 46px;
+  border-radius: 0;
+}
+
+.title-bar button.title-bar-window:enabled:hover {
+  background: var(--border);
+}
+
+.title-bar button.title-bar-close:enabled:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .title-bar-refresh[data-loading] svg {
+    animation: title-bar-spin .8s linear infinite;
+  }
+}
+
+@keyframes title-bar-spin {
+  to { transform: rotate(360deg); }
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: calc(100dvh - var(--title-bar-height));
+  overflow: auto;
+  max-width: none;
+  margin-inline: auto;
+  padding: 0.75rem 0.75rem 1.5rem;
+}
+
+.tier-layout {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  height: calc(100dvh - var(--title-bar-height));
+}
+
+.tier-layout[hidden] {
+  display: none;
+}
+
+.tier-layout > .app {
+  min-height: 0;
+}
+
+.detail-layout {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+}
+
+.detail-layout > .title-bar {
+  grid-row: 1;
+  grid-column: 1 / -1;
+}
+
+.detail-layout > .tier-sidebar {
+  grid-row: 2;
+  grid-column: 1;
+}
+
+.detail-layout > .app {
+  grid-row: 2;
+  grid-column: 2;
+  min-height: 0;
+}
+
+.tier-sidebar {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.625rem;
+  padding-block: 0.875rem;
+  border-right: 0.0625rem solid var(--border);
+  background: #131925;
+}
+
+.tier-sidebar button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.625rem;
+  background: transparent;
+}
+
+.tier-sidebar button[aria-pressed='false']:enabled:hover {
+  background: #1f2838;
+}
+
+.tier-sidebar button[aria-pressed='true'] {
+  background: #2a3549;
+}
+
+/* 막대는 항상 두고 선택 때 나타나게(설정 버튼 포함) */
+.tier-sidebar button::before {
+  content: '';
+  position: absolute;
+  left: -0.5rem;
+  top: 0.625rem;
+  bottom: 0.625rem;
+  width: 0.1875rem;
+  border-radius: 0 0.125rem 0.125rem 0;
+  background: var(--accent);
+  opacity: 0;
+  transform: scaleY(0.4);
+  transition: opacity var(--select-motion), transform var(--select-motion);
+}
+
+.tier-sidebar button[aria-pressed='true']::before {
+  opacity: 1;
+  transform: none;
+}
+
+.tier-sidebar button {
+  position: relative;
+}
+
+.tier-sidebar .tier-sidebar-settings {
+  margin-top: auto;
+  margin-bottom: -0.25rem;
+  color: #9facc6;
+}
+
+.tier-sidebar .tier-sidebar-settings:hover,
+.tier-sidebar .tier-sidebar-settings[aria-pressed='true'] {
+  color: #e9ecf1;
+}
+
+.tier-sidebar-tip {
+  position: absolute;
+  left: calc(100% + 0.5rem);
+  top: 50%;
+  z-index: 20;
+  padding: 0.3125rem 0.5rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.375rem;
+  background: #1d273a;
+  color: #e9ecf1;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-0.25rem, -50%);
+}
+
+.tier-sidebar button:hover .tier-sidebar-tip,
+.tier-sidebar button:focus-visible .tier-sidebar-tip {
+  opacity: 1;
+  transform: translate(0, -50%);
+}
+
+.tier-sidebar-tip {
+  transition: opacity var(--select-motion), transform var(--select-motion);
+}
+
+.tier-sidebar img {
+  display: block;
+  width: 2.125rem;
+  height: 2.125rem;
+  object-fit: contain;
+}
+
+.tier-sidebar button[aria-pressed='false'] img {
+  opacity: 0.55;
+  filter: saturate(0.45);
+}
+
+.tier-sidebar button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.tier-sidebar img {
+  transition: opacity var(--select-motion), filter var(--select-motion);
+}
+
+.page-header {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.page-header h1 {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.25;
+}
+
+.page-header p {
+  margin: 0.375rem 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.update-control button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-block-size: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 6px;
+  background: #2a3549;
+  color: #e9ecf1;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter var(--select-motion), background-color var(--select-motion);
+}
+
+.update-control button:hover:not(:disabled) {
+  filter: brightness(1.15);
+}
+
+.update-control button:active:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.update-control button:focus-visible {
+  outline: 2px solid #00b0ff;
+  outline-offset: 2px;
+}
+
+.update-control button:disabled {
+  color: #9facc6;
+  cursor: default;
+}
+
+.update-control[data-status='available'] button {
+  background: #00b0ff;
+  color: #0f141f;
+}
+
+.update-message {
+  min-inline-size: 0;
+  max-inline-size: 48ch;
+  overflow-wrap: anywhere;
+  color: #9facc6;
+  font-size: 13px;
+}
+
+.update-version {
+  font-variant-numeric: tabular-nums;
+}
+
+.update-announcement {
+  position: absolute;
+  inline-size: 0.0625rem;
+  block-size: 0.0625rem;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.update-icon {
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .update-control button:disabled .update-icon {
+    animation: update-icon-turn 600ms ease-out;
+  }
+}
+
+@keyframes update-icon-turn {
+  to { transform: rotate(1turn); }
+}
+
+.tier-toolbar,
+.tier-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* 칼바람 하위 모드 선택은 나락·아수라장 모두 도구줄 오른쪽 끝 */
+.aram-mode-tabs { margin-inline-start: auto; }
+
+.tier-toolbar {
+  flex-shrink: 0;
+  margin-bottom: 0.75rem;
+  justify-content: space-between;
+}
+
+.select-box {
+  position: relative;
+  display: inline-flex;
+}
+
+.select-box::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 0.875rem;
+  margin-top: -0.125rem;
+  border: 0.3125rem solid transparent;
+  border-top-color: var(--muted);
+  border-bottom: 0;
+  pointer-events: none;
+}
+
+.select-box select {
+  appearance: none;
+  height: 2.5rem;
+  padding: 0 2.25rem 0 1rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.select-box select:hover {
+  background: #1f2838;
+}
+
+.select-box.has-icon select {
+  padding-left: 2.5rem;
+}
+
+.select-icon {
+  position: absolute;
+  top: 50%;
+  left: 0.875rem;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-top: -0.5625rem;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.select-box select:focus-visible,
+.tier-panel:focus-visible {
+  outline: 0.125rem solid var(--accent);
+  outline-offset: 0.125rem;
+}
+
+/* 펼친 목록 꾸미기. 지원하지 않는 브라우저는 기본 목록을 그대로 쓴다. */
+@supports (appearance: base-select) {
+  .select-box select,
+  .select-box select::picker(select) {
+    appearance: base-select;
+  }
+
+  .select-box select {
+    display: inline-flex;
+    align-items: center;
+    min-height: 0;
+    white-space: nowrap;
+  }
+
+  .select-box select::picker-icon,
+  .select-box option::checkmark {
+    display: none;
+  }
+
+  .select-box select::picker(select) {
+    min-width: max(anchor-size(width), 10rem);
+    margin-block: 0.375rem;
+    padding: 0.375rem;
+    border: 0.0625rem solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--surface);
+    color: #e9ecf1;
+    box-shadow: 0 0.5rem 1.5rem #0006;
+    max-height: min(18rem, 60dvh);
+    overflow-y: auto;
+  }
+
+  /* 열고 닫을 때도 선택 전환 규격 */
+  .select-box select::picker(select) {
+    opacity: 0;
+    translate: 0 -0.25rem;
+    transition: opacity var(--select-motion), translate var(--select-motion),
+      overlay var(--select-motion) allow-discrete, display var(--select-motion) allow-discrete;
+  }
+
+  .select-box select::picker(select):popover-open {
+    opacity: 1;
+    translate: 0 0;
+  }
+
+  @starting-style {
+    .select-box select::picker(select):popover-open {
+      opacity: 0;
+      translate: 0 -0.25rem;
+    }
+  }
+
+  .select-box option {
+    transition: background-color var(--select-motion), color var(--select-motion);
+  }
+
+  .select-box option + option {
+    margin-top: 0.125rem;
+  }
+
+  .select-box option {
+    display: flex;
+    align-items: center;
+    min-height: 2.25rem;
+    padding: 0 0.75rem;
+    border-radius: 0.5rem;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .select-box option.has-icon {
+    padding-left: 2.625rem;
+    background-image: var(--option-icon);
+    background-repeat: no-repeat;
+    background-position: 0.75rem center;
+    background-size: 1.25rem;
+  }
+
+  .select-box option:hover,
+  .select-box option:focus-visible {
+    background-color: #1f2838;
+    color: #e9ecf1;
+    outline: none;
+  }
+
+  .select-box option:checked {
+    background-color: #2a3549;
+    color: #e9ecf1;
+  }
+}
+
+.lane-picker {
+  display: flex;
+  overflow: hidden;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.lane-picker button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.25rem;
+  height: 2.375rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.lane-picker button + button {
+  border-left: 0.0625rem solid var(--border);
+}
+
+.aram-tabs button {
+  width: auto;
+  padding-inline: 0.875rem;
+}
+
+/* 도구줄의 분할 버튼 글자는 옆 선택 상자(13px/600)에 맞춘다. 높이는 둘 다 2.5rem */
+.tier-toolbar .aram-tabs button {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.lane-picker button:focus-visible {
+  outline-offset: -0.25rem;
+}
+
+.lane-picker button:hover {
+  background: #1f2838;
+  color: #e9ecf1;
+}
+
+.lane-picker button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--surface), #00b0ff 65%);
+  color: #fff;
+}
+
+.lane-icon {
+  display: block;
+  width: 1.25rem;
+  height: 1.25rem;
+  background: currentColor;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
+
+.tier-panel {
+  /* 스크롤은 창(.app)이 맡음: 스크롤바가 창 오른쪽 끝에 붙고, 둥근 모서리는 clip으로 유지 */
+  overflow: clip;
+  flex-shrink: 0;
+  min-inline-size: min-content;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--surface);
+}
+
+@media (max-height: 28rem) {
+  .tier-panel[tabindex] {
+    min-height: 8rem;
+  }
+}
+
+table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+th, td {
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+
+thead th {
+  padding-block: 0.75rem;
+  background: var(--surface);
+  border-bottom: 0.0625rem solid #1d273a;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+thead th.champion-head {
+  text-align: left;
+}
+
+.tier-sort-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: inherit;
+}
+
+/* 정렬 열 제목은 글자뿐 아니라 칸 전체가 눌린다. */
+thead th:has(> .tier-sort-button) {
+  position: relative;
+}
+
+.tier-sort-button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+
+thead th[aria-sort] {
+  box-shadow: inset 0 -0.125rem 0 var(--accent);
+}
+
+thead th[aria-sort] .tier-sort-button {
+  color: var(--accent);
+}
+
+@media (hover: hover) {
+  .tier-sort-button:hover {
+    color: #e9ecf1;
+  }
+}
+
+.tier-panel[data-stale] tbody {
+  opacity: 0.65;
+}
+
+tbody tr {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 3.75rem;
+}
+
+tbody td,
+tbody th {
+  height: 3.75rem;
+  border: 0;
+}
+
+tbody tr[data-tier='0'] > * { background: #ff9eb01f; }
+tbody tr[data-tier='1'] > * { background: #4aa8ff1f; }
+tbody tr[data-tier='2'] > * { background: #3fd6c01c; }
+tbody tr[data-tier='3'] > * { background: #ffe48f2a; }
+tbody tr[data-tier='4'] > * { background: #a9c7e81a; }
+tbody tr[data-tier='5'] > * { background: #d9c1a01a; }
+/* 증강 표는 S=OP 색, A~D=1~4티어 색. 줄무늬·hover(background-image)는 그대로 둔다 */
+.augment-tier-table tbody tr[data-tier='1'] > * { background-color: #ff9eb01f; }
+.augment-tier-table tbody tr[data-tier='2'] > * { background-color: #4aa8ff1f; }
+.augment-tier-table tbody tr[data-tier='3'] > * { background-color: #3fd6c01c; }
+.augment-tier-table tbody tr[data-tier='4'] > * { background-color: #ffe48f2a; }
+.augment-tier-table tbody tr[data-tier='5'] > * { background-color: #a9c7e81a; }
+tbody tr:nth-child(even) > * {
+  background-image: linear-gradient(#0e101540, #0e101540);
+}
+
+.tier-panel:not([data-stale], [data-read-only]) tbody tr { cursor: pointer; }
+
+@media (hover: hover) {
+  .tier-panel:not([data-stale], [data-read-only]) tbody tr:hover > * {
+    background-image: linear-gradient(#ffffff12, #ffffff12);
+  }
+}
+
+.rate {
+  width: 9%;
+  min-width: 5rem;
+  padding-inline: 0.5rem;
+  text-align: center;
+  white-space: nowrap;
+}
+
+tbody .rate {
+  font-weight: 400;
+}
+
+tbody .rate.is-good, .mayhem-build-stats .rate.is-good { color: var(--good); }
+tbody .rate.is-bad, .mayhem-build-stats .rate.is-bad { color: var(--bad); }
+
+.rank {
+  width: 3rem;
+  /* 좌우 차이 0.5rem은 숫자 위치용. 합이 크면 세 자리 순위가 열을 넓힌다 */
+  padding-inline: 0.5rem 0;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+tbody .rank,
+.champion {
+  color: #e9ecf1;
+}
+
+tbody .rank {
+  font-weight: 600;
+}
+
+.champion {
+  font-weight: 600;
+}
+
+.champion-head,
+.champion {
+  padding-inline: 0.75rem 0.5rem;
+}
+
+.champion-info {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.portrait-wrap {
+  position: relative;
+  flex: none;
+  width: 2.625rem;
+  height: 2.625rem;
+}
+
+.champion-portrait {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  object-view-box: inset(10%);
+  background: #192030;
+}
+
+.tier-badge,
+.honey-mark,
+.op-badge {
+  position: absolute;
+  display: block;
+}
+
+.tier-badge {
+  top: -0.375rem;
+  left: -0.5rem;
+  width: 1.125rem;
+  height: 1.25rem;
+}
+
+.op-badge {
+  top: -0.125rem;
+  right: -0.625rem;
+  width: 1.375rem;
+  height: 0.75rem;
+}
+
+.honey-mark {
+  bottom: -0.25rem;
+  left: -0.375rem;
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.wide-column {
+  display: none;
+}
+
+.counter-column {
+  display: table-cell;
+  width: 18%;
+  min-width: 11rem;
+  padding-inline: 1.25rem;
+}
+
+.counter-portraits {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-width: 8.5rem;
+  height: 2.5rem;
+}
+
+.counter-portrait,
+.counter-placeholder {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+button.counter-portrait {
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.counter-portrait .champion-portrait,
+.counter-placeholder {
+  border: 0.125rem solid var(--border);
+  border-radius: 50%;
+}
+
+.counter-portrait .tier-badge {
+  top: auto;
+  left: auto;
+  right: -0.3125rem;
+  bottom: -0.1875rem;
+  width: 0.875rem;
+  height: 1rem;
+}
+
+@media (hover: hover) {
+  .counter-portrait:hover .champion-portrait {
+    border-color: color-mix(in srgb, var(--border), var(--accent) 45%);
+  }
+}
+
+.counter-tooltip {
+  position: fixed;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  padding: 0.5rem 0.625rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--app-background);
+  box-shadow: 0 0.25rem 0.75rem #0005;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  font-size: 0.8125rem;
+  line-height: 1.3;
+}
+
+.counter-tooltip-heading,
+.counter-tooltip-stat {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.counter-tooltip-heading img {
+  flex: none;
+}
+
+.counter-tooltip-stat {
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+}
+
+.counter-tooltip-stat span {
+  color: var(--muted);
+}
+
+.counter-tooltip-stat strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.counter-placeholder {
+  background: #ffffff08;
+}
+
+.counter-empty {
+  color: var(--muted);
+}
+
+.compact-row-label {
+  position: absolute;
+  width: 0.0625rem;
+  height: 0.0625rem;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.status {
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 2rem 0.75rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.status p {
+  margin: 0;
+}
+
+.retry-button {
+  padding: 0.5rem 0.875rem;
+  border: 0.0625rem solid var(--accent-surface);
+  border-radius: 0.375rem;
+  background: var(--accent-surface);
+  color: #0f141f;
+}
+
+.retry-button:hover {
+  background: #29b9ff;
+}
+
+@media (max-width: 30rem) {
+  .tier-toolbar {
+    justify-content: flex-start;
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+@media (min-width: 30.0625rem) {
+  .app {
+    padding: 1rem 1.25rem 2rem;
+  }
+
+  th, td {
+    padding: 0.5rem clamp(0.75rem, 2.5vw, 1.5rem);
+  }
+
+  .wide-column {
+    display: table-cell;
+  }
+
+  .compact-row-label {
+    display: none;
+  }
+}
+
+button.champion-info {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+  font-weight: inherit;
+  text-align: left;
+}
+
+.build-screen {
+  min-width: 0;
+  gap: 0.875rem;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.build-screen > * {
+  flex-shrink: 0;
+}
+
+.build-header,
+.build-starters,
+.build-notice,
+.build-rates {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}
+
+.build-header {
+  flex-wrap: nowrap;
+}
+
+.build-portrait {
+  width: 5rem;
+  height: 5rem;
+  border-radius: 0.3125rem;
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--portrait-ring, color-mix(in srgb, var(--muted) 45%, transparent));
+}
+
+/* 초상화 테두리는 티어 배지(assets/marks/tier-*.svg)와 같은 색 */
+.build-portrait[data-tier='0'] { --portrait-ring: #eb5757; }
+.build-portrait[data-tier='1'] { --portrait-ring: #0093ff; }
+.build-portrait[data-tier='2'] { --portrait-ring: #00bba3; }
+.build-portrait[data-tier='3'] { --portrait-ring: #fab519; }
+.build-portrait[data-tier='4'] { --portrait-ring: #8d8f99; }
+.build-portrait[data-tier='5'] { --portrait-ring: #b08d62; }
+
+.build-portrait .champion-portrait {
+  border-radius: inherit;
+}
+
+/* 라인 빌드 이름은 챔피언 이름 아래 한 줄로 */
+.build-lane-label {
+  display: block;
+  margin-block-start: 0.125rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+/* 화면 전환 때 코드로 옮긴 포커스는 테두리를 그리지 않는다 */
+.build-heading h1:focus { outline: none; }
+
+.build-heading {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 0.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.build-heading h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+
+.champion-detail-portrait {
+  position: relative;
+  flex: none;
+  overflow: visible;
+}
+
+.champion-detail-portrait .tier-badge {
+  top: -0.4375rem;
+  left: -0.5625rem;
+  width: 1.625rem;
+  height: 1.75rem;
+}
+
+.build-heading.champion-detail-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+}
+
+.champion-detail-heading > h1 {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.champion-detail-heading > span {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.champion-detail-heading > span strong {
+  color: #e9ecf1;
+  font-weight: 600;
+}
+
+/* 협곡 상세 라인 선택: 도구줄 라인 선택과 같은 분할 버튼(선택 칸 파란 채움), 아이콘 옆 비율 */
+.build-lanes {
+  flex: none;
+  align-self: center;
+}
+
+.build-lanes button {
+  gap: 0.375rem;
+  width: auto;
+  min-width: 3.25rem;
+  padding-inline: 0.75rem;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.build-lanes .lane-icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.build-lanes button[aria-pressed='true'] {
+  font-weight: 700;
+}
+
+.build-muted,
+.build-notice,
+.build-rates {
+  margin: 0;
+  color: var(--muted);
+}
+
+.build-notice,
+.build-rates {
+  font-size: 0.8125rem;
+}
+
+.build-notice p {
+  margin: 0;
+}
+
+.build-rates strong {
+  color: #f0f0f3;
+  font-weight: 600;
+}
+
+.build-details,
+.build-matchup {
+  min-width: 0;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--surface);
+}
+
+.build-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  padding: 0.5rem;
+  border-bottom: 0.0625rem solid #1d273a;
+}
+
+.build-tabs button {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 0.3125rem;
+  max-width: 100%;
+  padding: 0.375rem 0.5rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.375rem;
+  color: inherit;
+  background: #1d273a;
+  text-align: start;
+}
+
+.build-tabs button:hover {
+  background: #1f2838;
+}
+
+.build-tabs button[aria-selected='true'] {
+  border-color: var(--accent-surface);
+  background: color-mix(in srgb, var(--surface), var(--accent-surface) 18%);
+}
+
+.build-tab-stats {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+  margin-inline-start: 0.1875rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.build-tab-stats strong {
+  color: #f0f0f3;
+  font-size: 0.875rem;
+}
+
+.build-section {
+  display: grid;
+  gap: 0.625rem;
+  padding: 0.75rem;
+}
+
+.build-section + .build-section {
+  border-top: 0.0625rem solid var(--border);
+}
+
+.build-section h2,
+.build-matchup h2 {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.build-section h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.build-rune-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem 1.5rem;
+  align-items: start;
+  max-width: 40rem;
+}
+
+/* 롤 클라이언트식 룬 트리: 계열 줄, 핵심 룬, 계열색 구분선, 왼쪽 세로선. */
+.build-rune-tree {
+  --tree-color: var(--accent);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-left: 1.25rem;
+}
+
+.build-rune-tree h3 {
+  align-self: flex-start;
+  margin: 0 0 0.25rem;
+  color: var(--tree-color);
+  font-size: 0.75rem;
+}
+
+.build-rune-path {
+  position: absolute;
+  top: 1.75rem;
+  bottom: 0.5rem;
+  left: 0.25rem;
+  width: 0;
+  /* 배율 화면에서 좌우 선 굵기가 달라 보이지 않게 테두리로 그린다(테두리 굵기는 기기 픽셀에 맞춰짐). */
+  border-left: 0.125rem solid;
+  /* 위아래 끝이 흐려지는 부드러운 선. */
+  border-image: linear-gradient(
+    transparent,
+    color-mix(in srgb, var(--tree-color) 85%, transparent) 12%,
+    color-mix(in srgb, var(--tree-color) 60%, transparent) 60%,
+    transparent
+  ) 1;
+}
+
+.build-icons,
+.build-rune-styles,
+.build-rune-slot,
+.build-shard-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.build-rune-styles {
+  gap: 0.375rem;
+  margin-bottom: 0.375rem;
+}
+
+.build-rune-styles li {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+}
+
+.build-rune-styles li[data-selected='true'] {
+  box-shadow: 0 0 0 0.09375rem var(--tree-color);
+}
+
+.build-rune-slot {
+  position: relative;
+  justify-content: center;
+  gap: 1rem;
+  width: 100%;
+  padding-block: 0.25rem;
+}
+
+.build-rune-slot li {
+  display: flex;
+}
+
+.build-rune-slot + .build-rune-slot::before {
+  position: absolute;
+  top: 0;
+  right: 15%;
+  left: 15%;
+  height: 0.0625rem;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tree-color) 45%, transparent), transparent);
+  content: '';
+}
+
+.build-asset {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  overflow: hidden;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.3125rem;
+  background: #1d273a;
+  color: var(--muted);
+  font-size: 0.6875rem;
+}
+
+.build-asset img {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+}
+
+.build-rune-styles .build-asset {
+  width: 1.125rem;
+  height: 1.125rem;
+  border: 0;
+  background: none;
+}
+
+.build-shard-trigger {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+}
+
+.build-rune-trigger:focus-visible {
+  outline: 0.125rem solid var(--accent);
+  outline-offset: 0.1875rem;
+}
+
+.build-rune-tooltip {
+  position: fixed;
+  z-index: 30;
+  width: max-content;
+  max-width: min(18rem, calc(100vw - 16px));
+  padding-block: 0.375rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.build-rune-tooltip-panel {
+  display: grid;
+  gap: 0.25rem;
+  max-height: calc(var(--tooltip-panel-height, 100vh) - 0.75rem);
+  padding: 0.5rem 0.625rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--app-background);
+  box-shadow: 0 0.25rem 0.75rem #0005;
+}
+
+.build-rune-tooltip-description {
+  color: color-mix(in srgb, var(--muted) 70%, #e9ecf1);
+  white-space: pre-line;
+}
+
+.build-rune-styles .build-asset {
+  width: 1.125rem;
+  height: 1.125rem;
+  border: 0;
+  background: none;
+}
+
+/* 소환사 주문 옆에 시작 아이템을 세로 선으로 나눠 둔다. */
+.build-section.build-spell-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+}
+
+.build-group {
+  display: grid;
+  align-content: start;
+  gap: 0.625rem;
+}
+
+.build-group + .build-group {
+  padding-left: 1.25rem;
+  border-left: 0.0625rem solid var(--border);
+}
+
+.build-rune-slot .build-asset {
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: 50%;
+  background: #1d273a;
+}
+
+.build-rune-tree [data-selected='false'] .build-asset:not(:focus-visible) {
+  filter: grayscale(1);
+  opacity: 0.3;
+}
+
+.build-rune-styles [data-selected='false'] .build-asset {
+  opacity: 0.35;
+}
+
+.build-rune-slot li[data-selected='true'] .build-asset {
+  box-shadow: 0 0 0 0.125rem var(--tree-color), 0 0 0.75rem color-mix(in srgb, var(--tree-color) 40%, transparent);
+}
+
+.build-rune-key .build-asset {
+  width: 3rem;
+  height: 3rem;
+}
+
+/* 핵심 룬 그림은 여백이 커서 원 안에서 키워 보인다. */
+.build-rune-key .build-asset img {
+  transform: scale(1.25);
+}
+
+.build-item[data-core='true'] .build-asset {
+  /* 위는 밝은 하늘색, 아래는 진한 파랑으로 흐르는 그라데이션 테두리. */
+  border: 0.125rem solid transparent;
+  background:
+    linear-gradient(#1d273a, #1d273a) padding-box,
+    linear-gradient(180deg, var(--accent), var(--accent-surface)) border-box;
+  box-shadow: 0 0 0.5rem color-mix(in srgb, var(--accent-surface) 45%, transparent);
+}
+
+/* 능력치 파편: 보조 룬 아래, 선택은 금색 테두리(롤 클라이언트와 같음). */
+.build-shards {
+  width: 100%;
+  margin-top: 0.375rem;
+  padding-top: 0.375rem;
+  border-top: 0.0625rem solid var(--border);
+}
+
+.build-shard-row {
+  justify-content: center;
+  gap: 1.25rem;
+  padding-block: 0.25rem;
+}
+
+.build-shard-row li {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: 50%;
+  background: #0f141f;
+}
+
+.build-shard-row img {
+  width: 1.125rem;
+  height: 1.125rem;
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+
+.build-shard-row li[data-selected='true'] {
+  border-color: #d5a038;
+}
+
+.build-shard-row li[data-selected='true'] img {
+  opacity: 1;
+  filter: none;
+}
+
+.build-skill-grid td[data-selected='true'] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--surface), var(--accent-surface) 18%);
+  font-weight: 700;
+}
+
+.build-sequence li,
+.build-skill-priority li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.375rem;
+}
+
+.build-separator {
+  flex: none;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.build-sequence li {
+  align-items: flex-start;
+}
+
+.build-sequence .build-separator {
+  margin-top: calc((2.25rem - 14px) / 2);
+}
+
+.build-skill-priority li {
+  align-items: center;
+}
+
+.build-item {
+  display: grid;
+  justify-items: center;
+  gap: 0.1875rem;
+  min-width: 2.5rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.build-item[data-core='true'] {
+  color: #e9ecf1;
+  font-weight: 700;
+}
+
+.build-skill-badge {
+  display: inline-grid;
+  width: 1.625rem;
+  height: 1.625rem;
+  place-items: center;
+  border: 0.0625rem solid #2a3549;
+  border-radius: 0.3125rem;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.build-skill-grid {
+  max-width: 38rem;
+  table-layout: fixed;
+  border-block-start: 0.0625rem solid var(--border);
+  border-inline-start: 0.0625rem solid var(--border);
+}
+
+.build-skill-grid tbody tr {
+  content-visibility: visible;
+}
+
+.build-skill-grid th,
+.build-skill-grid td {
+  height: 1.625rem;
+  padding: 0;
+  border-inline-end: 0.0625rem solid var(--border);
+  border-block-end: 0.0625rem solid var(--border);
+  background-image: none;
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.build-skill-grid th {
+  width: 1.625rem;
+}
+
+.build-matchups {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+
+.build-matchup h2 {
+  padding: 0.625rem 0.5rem 0.3125rem;
+}
+
+.build-matchup-heading:has(.build-synergy-tabs) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.build-synergy-tabs {
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+}
+
+.build-synergy-tabs button {
+  padding: 0.1875rem 0.375rem;
+  font-size: 0.75rem;
+}
+
+.build-synergy-tabs button[aria-pressed='true'] {
+  border-color: #00b0ff;
+  background: color-mix(in srgb, var(--surface), var(--accent-surface) 18%);
+}
+
+.build-details [role='tabpanel']:focus-visible {
+  outline: 0.125rem solid var(--accent);
+  outline-offset: -0.125rem;
+}
+
+.build-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 42rem) {
+  .build-matchups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 넓은 창(1280x700 기준): 빌드 화면은 룬 왼쪽, 나머지 오른쪽 2열 */
+@media (min-width: 75rem) {
+  .build-screen {
+    max-width: min(100%, 90rem);
+  }
+
+  .build-details [role='tabpanel'] {
+    display: grid;
+    grid-template-columns: minmax(0, 30rem) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .build-details [role='tabpanel'] > .build-section:first-child {
+    grid-row: 1 / span 5;
+    align-self: stretch;
+    align-content: start;
+    border-right: 0.0625rem solid var(--border);
+  }
+
+  /* 룬 페이지가 오른쪽 열 높이만큼 남는 공간을 룬 줄 간격으로 고르게 채운다. */
+  .build-details [role='tabpanel'] > .build-section:first-child {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .build-details [role='tabpanel'] > .build-section:first-child .build-rune-grid {
+    flex: 1;
+    align-items: stretch;
+    max-width: none;
+  }
+
+  /* 룬 아이콘은 트리 폭에 맞춰 커지고, 줄은 남는 높이를 나눠 갖는다. */
+  .build-details [role='tabpanel'] > .build-section:first-child .build-rune-tree {
+    container-type: inline-size;
+  }
+
+  .build-details [role='tabpanel'] > .build-section:first-child .build-rune-slot {
+    flex: 1 1 auto;
+  }
+
+  /* 보조 트리는 줄을 늘리지 않아 파편이 마지막 룬 줄 바로 밑에 붙는다. */
+  .build-details [role='tabpanel'] > .build-section:first-child .build-rune-tree:has(.build-shards) .build-rune-slot {
+    flex: 0 0 auto;
+    padding-block: 1.625rem;
+  }
+
+  /* 파편은 구분선 아래 남는 높이의 가운데에 둔다. */
+  .build-details [role='tabpanel'] > .build-section:first-child .build-shards {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .build-details [role='tabpanel'] > .build-section:first-child .build-rune-slot .build-asset {
+    width: clamp(2.25rem, 20cqi, 3.25rem);
+    height: clamp(2.25rem, 20cqi, 3.25rem);
+  }
+
+  .build-details [role='tabpanel'] > .build-section:first-child .build-rune-key .build-asset {
+    width: clamp(3rem, 22cqi, 4rem);
+    height: clamp(3rem, 22cqi, 4rem);
+  }
+
+  .build-details [role='tabpanel'] > .build-section:not(:first-child) {
+    grid-column: 2;
+  }
+
+  .build-details [role='tabpanel'] > .build-section:nth-child(2) {
+    border-top: 0;
+  }
+}
+
+/* 키 큰 창에서는 티어표가 창 높이만큼 늘어남 */
+@media (min-height: 50rem) {
+  .tier-panel {
+    max-height: none;
+  }
+}
+
+.build-rune-key {
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+}
+
+/* 룬 크기는 고름 여부와 상관없이 같게. 핵심 룬 줄은 4개가 한 줄에 들어가는 크기로 통일. */
+.build-rune-key .build-asset,
+.build-details [role='tabpanel'] > .build-section:first-child .build-rune-key .build-asset {
+  width: 2.625rem;
+  height: 2.625rem;
+}
+
+/* 룬을 눌러 바꿀 때 짧은 전환 */
+li[data-selected] .build-asset {
+  transition: filter var(--select-motion), opacity var(--select-motion);
+}
+
+/* 티어표 맨 위로 버튼(창 오른쪽 아래) */
+.scroll-top {
+  position: fixed;
+  right: 1.5rem;
+  bottom: 1.5rem;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0.0625rem solid #ffffff24;
+  border-radius: 0.75rem;
+  background: #1d273acc;
+  -webkit-backdrop-filter: blur(0.5rem);
+  backdrop-filter: blur(0.5rem);
+  color: #e9ecf1;
+  box-shadow: 0 0.5rem 1.5rem #00000059;
+  cursor: pointer;
+  transition: border-color 100ms ease-out, color 100ms ease-out;
+  animation: scroll-top-in 160ms ease-out;
+}
+
+@keyframes scroll-top-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.375rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-top {
+    transition: none;
+    animation: none;
+  }
+}
+
+@media (hover: hover) {
+  .scroll-top:hover {
+    border-color: #ffffff40;
+    color: #e9ecf1;
+  }
+}
+
+.scroll-top:focus-visible {
+  outline: 0.125rem solid var(--accent-surface);
+  outline-offset: 0.125rem;
+}
+
+/* 스킬 빌드 제목 옆에 우선순위 배지를 한 줄로. */
+.build-skill-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.arena-panel { overflow: auto; min-inline-size: 0; }
+
+.augment-filters {
+  justify-content: flex-start;
+}
+
+/* 도구줄 안에 넣을 때(아수라장 증강)는 바깥 도구줄 간격만 쓴다 */
+.tier-toolbar > .augment-filters { margin-bottom: 0; }
+
+.augment-search {
+  display: flex;
+  position: relative;
+  flex: 1 1 10rem;
+  min-inline-size: 0;
+  max-inline-size: 18rem;
+}
+
+/* 돋보기는 장식: 눌러도 label이 입력 칸에 초점을 준다 */
+.augment-search svg {
+  position: absolute;
+  inset-inline-end: 0.75rem;
+  inset-block-start: calc(50% - 0.5rem);
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  cursor: text;
+}
+
+.augment-search input {
+  flex: 1;
+  min-inline-size: 0;
+  height: 2.5rem;
+  padding-inline: 0.75rem 2.25rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+.augment-search input::placeholder { color: var(--muted); }
+
+/* 도구줄 오른쪽 끝 검색 칸: 옆 선택 상자와 같은 높이·글자(13px/600) */
+.tier-toolbar .aram-mode-tabs > .augment-search {
+  flex: none;
+  inline-size: 13rem;
+}
+.tier-toolbar .augment-search input,
+.tier-toolbar .augment-search input::placeholder {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+/* 기본 흰 굵은 테두리 대신 테두리 색만 살짝 밝힌다 */
+.augment-search input:focus { outline: none; }
+.augment-search input:focus-visible { border-color: color-mix(in srgb, var(--muted) 70%, transparent); }
+
+.augment-grade {
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 0.5rem;
+  background: #4a5164;
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.augment-grade[data-grade='S'] { background: linear-gradient(135deg, #e08ad4, #7446dc 50%, #4a9ced); }
+.augment-grade[data-grade='A'] { background: #0093ff; }
+.augment-grade[data-grade='B'] { background: #00bba3; }
+.augment-grade[data-grade='C'] { background: #fab519; }
+.augment-grade[data-grade='D'] { background: #8d8f99; }
+
+.augment-grade.tier-badge {
+  display: grid;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 0.25rem;
+  font-size: 0.75rem;
+}
+
+.arena-muted {
+  display: block;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.champion .arena-muted {
+  color: var(--muted);
+  font-size: inherit;
+}
+
+.arena-tooltip {
+  max-inline-size: min(22rem, calc(100vw - 1rem));
+  white-space: pre-line;
+}
+
+.tooltip-icon-anchor {
+  display: inline-flex;
+  vertical-align: middle;
+}
+.tooltip-asset-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.tooltip-asset-heading img {
+  flex: none;
+  border-radius: 0.3125rem;
+}
+.tooltip-asset-heading strong {
+  font-size: 0.9375rem;
+}
+.tooltip-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.tooltip-meta:not(:empty), .tooltip-gold { margin-top: 0.125rem; }
+.tooltip-rarity, .tooltip-tier {
+  display: inline-block;
+  min-width: 2.75rem;
+  text-align: center;
+  padding: 0 0.25rem;
+  border-radius: 1rem;
+  line-height: 1.25rem;
+  background: color-mix(in srgb, currentColor 13%, var(--surface));
+}
+.tooltip-tier { min-width: 1.75rem; }
+.tooltip-rarity { color: #c8ccd6; }
+.tooltip-rarity[data-rarity='1'], .tooltip-gold, .tooltip-stat-value { color: #edc478; }
+.tooltip-rarity[data-rarity='2'], .tooltip-body [data-effect='magic'] { color: #d1b0ff; }
+.tooltip-gold { display: block; font-size: 0.75rem; }
+.tooltip-body {
+  display: block;
+  margin-top: 0.4375rem;
+  padding-top: 0.375rem;
+  border-top: 1px solid var(--border);
+  line-height: 1.45;
+}
+.tooltip-item-stats, .tooltip-body [data-effect='healing'] { color: #89dcc5; }
+.tooltip-body [data-effect='physical'] { color: #ffae90; }
+.tooltip-body [data-effect='true'] { color: #fff; }
+.tooltip-body [data-effect='shield'] { color: #b4d0fc; }
+
+.augment-tooltip.arena-tooltip {
+  max-inline-size: min(24rem, calc(100vw - 1rem));
+  padding: 0.875rem 1rem;
+}
+
+.augment-tooltip .tooltip-asset-heading { gap: 0.75rem; }
+.augment-tooltip .tooltip-asset-heading img {
+  box-sizing: border-box;
+  padding: 0.1875rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+.augment-tooltip .tooltip-asset-heading img[data-rarity='0'] { border-color: color-mix(in srgb, #c8ccd6 55%, transparent); }
+.augment-tooltip .tooltip-asset-heading img[data-rarity='1'] { border-color: color-mix(in srgb, #edc478 55%, transparent); }
+.augment-tooltip .tooltip-asset-heading img[data-rarity='2'] { border-color: color-mix(in srgb, #d1b0ff 55%, transparent); }
+.augment-tooltip .tooltip-asset-heading > span > strong { font-size: 1rem; }
+.augment-tooltip .tooltip-grade { color: #d3d5de; font-size: inherit; }
+.augment-tooltip .tooltip-meta { margin-top: 0.25rem; }
+.augment-tooltip .tooltip-tier:has(> [data-grade='S']) { color: #fff; background: linear-gradient(135deg, #e08ad4, #7446dc 50%, #4a9ced); }
+.augment-tooltip .tooltip-tier:has(> [data-grade='OP']) { color: #c58bff; background: color-mix(in srgb, #c58bff 18%, var(--surface)); }
+/* A~D는 챔피언 티어표 1~4티어 배지(assets/marks/tier-N.svg)와 같은 색 */
+.augment-tooltip .tooltip-tier:has(> [data-grade='A']) { color: #0093ff; background: color-mix(in srgb, #0093ff 18%, var(--surface)); }
+.augment-tooltip .tooltip-tier:has(> [data-grade='B']) { color: #00bba3; background: color-mix(in srgb, #00bba3 18%, var(--surface)); }
+.augment-tooltip .tooltip-tier:has(> [data-grade='C']) { color: #fab519; background: color-mix(in srgb, #fab519 18%, var(--surface)); }
+.augment-tooltip .tooltip-tier:has(> [data-grade='D']) { color: #8d8f99; background: color-mix(in srgb, #8d8f99 18%, var(--surface)); }
+.augment-tooltip .tooltip-grade[data-grade='S'] { color: #fff; }
+.augment-tooltip .tooltip-grade[data-grade='OP'],
+.augment-tooltip [data-stat='magic'] { color: #c58bff; }
+.augment-tooltip .tooltip-grade[data-grade='A'] { color: #0093ff; }
+.augment-tooltip .tooltip-grade[data-grade='B'] { color: #00bba3; }
+.augment-tooltip [data-stat='health'] { color: #5fd38a; }
+.augment-tooltip .tooltip-grade[data-grade='C'] { color: #fab519; }
+.augment-tooltip .tooltip-grade[data-grade='D'] { color: #8d8f99; }
+
+.augment-tooltip .tooltip-body {
+  margin-top: 0.625rem;
+  padding-top: 0.625rem;
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+.augment-tooltip [data-stat] { font-weight: 600; }
+.augment-tooltip [data-stat='defense'] { color: #f0c75e; }
+.augment-tooltip [data-stat='physical'] { color: #ff9f5a; }
+.augment-tooltip [data-stat='speed'] { color: #6cc4ff; }
+.augment-tooltip [data-stat='true'] { color: #fff; }
+.augment-tooltip [data-stat='lifesteal'] { color: #ff7b7b; }
+.augment-tooltip .tooltip-number { color: color-mix(in srgb, currentColor 60%, #b4d0fc); }
+
+.arena-augment-icon:not(.champion .arena-augment-icon) {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+.champion .arena-augment-icon > .build-asset {
+  display: grid;
+  width: 100%;
+  height: 100%;
+}
+
+.arena-tier-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  vertical-align: middle;
+}
+
+.arena-augment-group > :not(summary) { margin-top: 0.5rem; }
+
+.arena-assets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  align-items: start;
+  gap: 0.75rem;
+}
+
+.arena-assets .champion-info { gap: 0.5rem; }
+
+.arena-skill-scroll { overflow-x: auto; }
+.arena-skill-scroll table { min-inline-size: 25rem; }
+
+.mayhem-portraits {
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+  min-inline-size: 11.5rem;
+}
+
+/* 협곡 유불리 열과 비슷한 좌우 여백 */
+.arena-panel .mayhem-matches { padding-inline: 2.5rem; }
+.mayhem-portraits > li { flex: none; }
+.mayhem-portraits .tooltip-icon-anchor { display: flex; }
+.mayhem-portraits button.counter-portrait { cursor: pointer; }
+.mayhem-portraits button.counter-portrait:focus-visible { outline-offset: 0.0625rem; }
+
+.mayhem-augment-panel { max-block-size: min(65vh, 28rem); }
+
+.mayhem-augment-groups {
+  padding: 0.75rem;
+  font-size: 0.8125rem;
+}
+
+.mayhem-augment-group + .mayhem-augment-group { margin-block-start: 0.875rem; }
+
+.mayhem-augment-group-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 1.75rem;
+  margin-block-end: 0.375rem;
+}
+
+.mayhem-augment-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
+  gap: 0.375rem 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mayhem-augment-grid > li > .champion-info {
+  gap: 0.375rem;
+  line-height: 1.2;
+}
+
+.mayhem-augment-grid > li > .champion-info:focus-visible,
+.arena-augment-icon:focus-visible {
+  outline: 0.125rem solid var(--accent);
+  outline-offset: 0.125rem;
+}
+
+.mayhem-augment-grid > li > .champion-info > .arena-augment-icon {
+  width: 2rem;
+  height: 2rem;
+}
+
+.mayhem-augment-grid .arena-augment-icon > .build-asset {
+  width: 100%;
+  height: 100%;
+}
+
+.mayhem-augment-grid > li > .champion-info > span:last-child {
+  /* 글자 중간이 아니라 띄어쓰기에서 줄을 바꾼다 */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* 증강체 열: 제목·등급·검색은 한 묶음으로 고정, 구분선 아래 목록만 스크롤 */
+/* 필터 아래 구분선을 왼쪽 헤더 구분선과 같은 높이(108px)에 둔다: 12 + 40 + 8 + 40 + 8 */
+.build-detail-aside > .mayhem-augment-column > .build-section[aria-label='증강체']:has(> .augment-filters) { gap: 0.5rem; }
+.build-detail-aside > .mayhem-augment-column .augment-filters {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+  margin-block-end: 0;
+}
+.build-detail-aside > .mayhem-augment-column .aram-tabs button {
+  flex: 1 1 0;
+  padding-inline: 0.5rem;
+}
+.build-detail-aside > .mayhem-augment-column .augment-search {
+  flex: none;
+  max-inline-size: none;
+}
+/* 안쪽 상자를 없애고 카드 가장자리까지 넓혀 스크롤바를 바깥으로 */
+.build-detail-aside > .mayhem-augment-column .mayhem-augment-panel {
+  padding-inline-end: 0.25rem;
+  margin-inline: -0.75rem;
+  margin-block-end: -0.5rem;
+  border: 0;
+  border-block-start: 0.0625rem solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-radius: 0;
+  background: transparent;
+}
+/* 오른쪽은 스크롤바(0.625rem)가 여백 역할을 해서 좌우가 같아 보인다. */
+.build-detail-aside > .mayhem-augment-column .mayhem-augment-groups {
+  padding: 0.75rem 0 0.75rem 0.75rem;
+  scrollbar-gutter: stable;
+}
+/* 테두리·묶음 없이 티어 순서로 3개씩 늘어놓고, 티어 배지는 아이콘 왼쪽 위에 붙인다. */
+.build-detail-aside > .mayhem-augment-column .mayhem-augment-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.875rem 0.5rem;
+}
+.build-detail-aside > .mayhem-augment-column .mayhem-augment-grid > li > .champion-info > .arena-augment-icon {
+  position: relative;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  box-sizing: border-box;
+  border: 0.0625rem solid #2a3549;
+  border-radius: 0.375rem;
+}
+.build-detail-aside > .mayhem-augment-column .mayhem-augment-grid .arena-augment-icon[data-rarity='0'] { border-color: #c8ccd6; }
+.build-detail-aside > .mayhem-augment-column .mayhem-augment-grid .arena-augment-icon[data-rarity='1'] { border-color: #edc478; }
+.build-detail-aside > .mayhem-augment-column .mayhem-augment-grid .arena-augment-icon[data-rarity='2'] { border-color: #d1b0ff; }
+.build-detail-aside > .mayhem-augment-column .mayhem-augment-grid .arena-augment-icon > .augment-grade.tier-badge,
+.build-detail-aside > .mayhem-augment-column .mayhem-augment-grid .arena-augment-icon > img.tier-badge {
+  inset: auto;
+  top: -0.1875rem;
+  left: -0.1875rem;
+  width: 0.8125rem;
+  height: 0.8125rem;
+  font-size: 0.5rem;
+  z-index: 1;
+}
+.build-detail-aside > .mayhem-augment-column .mayhem-augment-panel:focus-visible {
+  outline-offset: -0.125rem;
+}
+
+.mayhem-build-gear,
+.mayhem-skill-build,
+.mayhem-build-top > * + * { border-block-start: 0.0625rem solid var(--border); }
+
+.mayhem-build-top .build-section > h2,
+.mayhem-lead-head > h2,
+.mayhem-build-gear .build-section > h2 { line-height: 1.125rem; }
+
+/* 줄 간격(0.75rem)은 두고 가운데에 추천 빌드와 같은 구분선을 긋는다.
+   위 여백은 추천 빌드 첫 줄의 안쪽 여백과 같게 해 제목 아래 높이를 맞춘다 */
+.mayhem-build-groups { display: grid; padding-block-start: 0.375rem; }
+.mayhem-build-group + .mayhem-build-group {
+  margin-block-start: 0.375rem;
+  padding-block-start: 0.375rem;
+  border-block-start: 0.0625rem solid var(--border);
+}
+
+.build-detail-main .mayhem-item-build,
+.mayhem-build-group {
+  display: grid;
+  grid-template-columns: fit-content(60%) minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.5rem;
+}
+
+.mayhem-build-top .build-icons > li,
+.mayhem-build-gear .build-icons > li {
+  display: flex;
+  align-items: center;
+}
+
+.mayhem-build-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.5rem;
+  margin-block-start: 0.25rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.build-detail-main .mayhem-build-stats {
+  margin-block-start: 0;
+  line-height: 1rem;
+}
+
+.mayhem-build-stats > span { white-space: nowrap; }
+.mayhem-build-stats .rate { padding-inline: 0; }
+
+.mayhem-item-build {
+  padding: 0.5rem 0.75rem;
+}
+
+.build-detail-main .mayhem-item-build { padding: 0.375rem 0; }
+
+.mayhem-pick-rate { color: #e9ecf1; }
+
+/* 추천 빌드: 라벨은 열 왼쪽, 값은 열 오른쪽에 고정해 행마다 맞춘다 */
+.build-detail-main .mayhem-item-build .mayhem-build-stats {
+  display: grid;
+  grid-template-columns: 5rem 5rem 4rem;
+  justify-content: end;
+  column-gap: 0.75rem;
+  text-align: end;
+}
+
+.build-detail-main .mayhem-item-build .mayhem-build-stats > span:not(:last-child) {
+  display: flex;
+  justify-content: space-between;
+}
+
+/* 아수라장 추천 빌드: 승률·픽률·게임은 제목 줄에 한 번만 쓰고 값 열과 맞춘다 */
+.mayhem-item-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+/* 마지막 줄 아래는 줄 안쪽 여백(0.375rem)만 남겨 줄 간격과 맞춘다 */
+.mayhem-item-section { container-type: inline-size; padding-block-end: 0; }
+
+.mayhem-stat-head {
+  display: grid;
+  grid-template-columns: var(--mayhem-stat-columns);
+  column-gap: var(--mayhem-stat-gap);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  text-align: center;
+}
+
+.build-detail-main .mayhem-item-build .mayhem-value-stats > span:not(:last-child) { display: block; }
+
+/* 칸 너비에 따라 값 열을 줄이고, 그래도 모자라면 아이콘 아래 줄로 내린다 */
+.mayhem-item-section > * {
+  --mayhem-stat-columns: clamp(3.5rem, 11cqi, 5rem) clamp(3.5rem, 11cqi, 5rem) clamp(2.5rem, 8cqi, 4rem);
+  --mayhem-stat-gap: clamp(0.25rem, 2cqi, 0.75rem);
+}
+
+.build-detail-main .mayhem-item-section .mayhem-item-build {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.build-detail-main .mayhem-item-section .mayhem-item-build .mayhem-build-stats {
+  grid-template-columns: var(--mayhem-stat-columns);
+  column-gap: var(--mayhem-stat-gap);
+  margin-inline-start: auto;
+  text-align: center;
+}
+
+/* 협곡 코어 순서와 같은 간격: 아이콘 - 8px - 화살표 - 8px - 아이콘 */
+.build-detail-main .mayhem-item-build .build-icons,
+.build-detail-main .mayhem-item-build .build-icons > li { gap: 0.5rem; }
+
+/* 시작 아이템·주문: 추천 빌드처럼 승률·픽률·게임 열로 나누고 제목 줄에 열 이름을 둔다 */
+.mayhem-lead-head,
+.mayhem-build-group {
+  display: grid;
+  grid-template-columns: calc(var(--lead-icons, 2) * 2.625rem - 0.375rem) minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.5rem;
+}
+.mayhem-lead-head > h2 { white-space: nowrap; }
+.mayhem-lead-stats,
+.build-detail-main .mayhem-build-group .mayhem-build-stats {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1fr);
+  column-gap: 0.125rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  text-align: center;
+}
+
+.mayhem-skill-build .build-skill-grid { max-width: none; }
+.mayhem-skill-build .build-skill-grid :is(th, td) { height: 1.875rem; }
+/* 화면 아래 남는 높이를 코어·신발과 스킬 빌드에 나눠 준다 */
+.mayhem-build-gear > .build-section,
+.build-section.mayhem-skill-build { padding-block: 1rem; }
+
+.mayhem-item-build + .mayhem-item-build {
+  border-top: 0.0625rem solid var(--border);
+}
+
+.mayhem-item-build .build-icons > li {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+}
+
+@media (min-width: 960px) {
+  .mayhem-build-top {
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(0, 6fr);
+  }
+
+  /* 4개짜리 빌드: 통계가 아랫줄로 밀리지 않게 왼쪽을 넓히고 통계 칸·간격을 줄인다 */
+  .mayhem-build-top.has-long-build { grid-template-columns: minmax(0, 15fr) minmax(0, 11fr); }
+  /* 아레나: 프리즘 칸을 좁힌다 */
+  .arena-build-top,
+  .arena-build-top.has-long-build { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .mayhem-build-top.has-long-build .mayhem-item-section > * {
+    --mayhem-stat-columns: 3.25rem 3rem 2.25rem;
+    --mayhem-stat-gap: 0.25rem;
+  }
+  .build-detail-main .has-long-build .mayhem-item-section .mayhem-item-build { column-gap: 0.25rem; }
+  .build-detail-main .has-long-build .mayhem-item-build .build-icons,
+  .build-detail-main .has-long-build .mayhem-item-build .build-icons > li { gap: 0.375rem; }
+
+  /* 코어 아이템은 아이콘만큼만 차지하고 신발이 바로 뒤에 붙는다 */
+  .mayhem-build-gear:has(> .build-section + .build-section) { display: flex; }
+  .mayhem-build-gear > .build-section:first-child { flex: 0 1 auto; min-inline-size: 0; padding-inline-end: 1.5rem; }
+  .mayhem-build-gear > .build-section + .build-section { flex: 1 0 auto; max-inline-size: 50%; }
+
+  .mayhem-build-top > .build-section,
+  .mayhem-build-gear > .build-section { align-content: start; }
+
+  .mayhem-build-top > * + *,
+  .mayhem-build-gear > .build-section + .build-section {
+    border-block-start: 0;
+    border-inline-start: 0.0625rem solid var(--border);
+  }
+}
+
+.opgg-build-table td > .tooltip-icon-anchor { margin-inline-end: 0.1875rem; }
+
+.arena-build-stats { font-size: 0.8125rem; }
+
+.arena-detail-augments {
+  align-content: start;
+  overflow: auto;
+}
+
+.arena-build-top:not(:has(> * + *)) { grid-template-columns: minmax(0, 1fr); }
+
+.arena-build-top :is(.mayhem-lead-head, .mayhem-build-group) {
+  grid-template-columns: min(calc(var(--lead-icons, 2) * 2.625rem - 0.375rem), 50%) minmax(0, 1fr);
+}
+
+.mayhem-build-stats > .arena-extra-build-stats {
+  grid-column: 1 / -1;
+  white-space: normal;
+}
+
+.arena-skill-build {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.375rem;
+}
+
+/* 챔피언 상세·협곡 빌드 헤더를 본문 카드와 같은 카드로 묶는다 */
+.build-header:has(.champion-detail-heading) { align-items: center; }
+
+.build-header {
+  gap: 1rem;
+  padding: 0.875rem 1rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--surface);
+}
+
+.build-header .champion-detail-heading {
+  align-items: center;
+}
+
+/* 헤더 카드 바로 아래 본문 카드가 오면 한 카드로 잇는다 */
+.build-header:has(+ .build-details) {
+  border-block-end: 0;
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.build-header + .build-details {
+  margin-block-start: -0.875rem;
+  border-block-start-color: color-mix(in srgb, var(--border) 60%, transparent);
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+.build-detail-main > .build-header,
+.rift-first-view > .build-header {
+  border: 0;
+  border-block-end: 0.0625rem solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-radius: 0;
+  background: transparent;
+}
+
+.build-detail-aside {
+  border-block-start: 0.0625rem solid var(--border);
+}
+
+@media (min-width: 960px) {
+  .build-details-with-aside {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
+  }
+
+  .build-detail-aside {
+    border-block-start: 0;
+    border-inline-start: 0.0625rem solid var(--border);
+  }
+}
+
+/* 아레나 상세 증강: 등급 구분 없이 픽률순 한 줄씩 */
+
+.arena-augment-list > li > .champion-info { width: 100%; }
+.arena-augment-list > li > .champion-info > span:nth-child(2) { display: flex; flex-direction: column; min-width: 0; }
+.arena-augment-table .tier-start > * { border-block-start: 0.0625rem solid var(--border); }
+.arena-augment-table [data-rarity='0'] .arena-augment-icon > .build-asset { border-color: #c8ccd6; }
+.arena-augment-table [data-rarity='1'] .arena-augment-icon > .build-asset { border-color: #edc478; }
+.arena-augment-table [data-rarity='2'] .arena-augment-icon > .build-asset { border-color: #d1b0ff; }
+
+/* 아레나 증강 목록 스크롤바를 카드 오른쪽 가장자리 쪽으로 붙인다(내용 폭은 그대로) */
+.build-detail-aside > .mayhem-augment-column .mayhem-augment-groups.arena-detail-augment-scroll {
+  margin-inline-end: -1rem;
+  padding-inline-end: 0.25rem;
+  overflow-x: hidden;
+}
+
+/* 아레나 상세 증강: 한 열, 각 칸은 폭을 꽉 채운다. */
+.build-detail-aside > .mayhem-augment-column .mayhem-augment-grid.arena-augment-list {
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  gap: 0.625rem 1rem;
+}
+
+/* 아레나 프리즘 아이템 */
+.arena-build-side { display: flex; flex-direction: column; min-block-size: 0; }
+.arena-prism-section { display: flex; flex-direction: column; min-block-size: 0; }
+.arena-prism-list { list-style: none; margin: 0; margin-inline-end: -0.5rem; padding: 0 0.25rem 0 0; display: grid; gap: 0.5rem; overflow-y: auto; min-block-size: 0; }
+.arena-prism-list > li { display: flex; align-items: center; gap: 0.625rem; min-inline-size: 0; }
+.arena-prism-name { display: flex; flex-direction: column; min-inline-size: 0; flex: 1; line-height: 1.25; }
+.arena-prism-name > small { font-size: 0.75rem; }
+
+/* 아레나: 왼쪽에 핵심 빌드+신발을 묶어 프리즘 목록이 신발 높이까지 내려오게 한다 */
+.arena-build-main { min-inline-size: 0; display: flex; flex-direction: column; }
+
+.arena-prism-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; padding-inline-end: 0.25rem; }
+.arena-prism-head > span { font-size: 0.75rem; white-space: nowrap; }
+.arena-prism-head > h2 { margin: 0; line-height: 1.125rem; }
+
+/* 테스트: 아레나 헤더 오른쪽 잘 맞는 팀원 */
+.arena-header-mates { margin-inline-start: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 0.375rem; }
+.arena-header-mates > h2 { margin: 0; font-size: 0.75rem; font-weight: 600; color: var(--muted, #9facc6); }
+.arena-header-mates > ul { display: flex; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.arena-header-mates li { display: flex; flex-direction: column; align-items: center; gap: 0.125rem; }
+.mate-tip { display: flex; align-items: center; gap: 1rem; white-space: nowrap; }
+.mate-tip-name { display: flex; flex-direction: column; gap: 0.125rem; margin-inline-end: 0.5rem; }
+.mate-tip-name > strong { font-size: 0.875rem; font-weight: 600; }
+.mate-tip small { font-size: 0.75rem; color: var(--muted); }
+.mate-tip-stat { display: flex; flex-direction: column; align-items: center; gap: 0.125rem; }
+.mate-tip-stat > strong { font-size: 0.8125rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mate-tip-stat > strong.is-place { color: #b39bff; }
+.arena-mate-button { cursor: pointer; }
+.arena-mate-button:focus-visible { outline: 0.125rem solid #00b0ff; outline-offset: 0.125rem; }
+
+.app.rift-screen {
+  height: calc(100dvh - var(--title-bar-height));
+  overflow: hidden;
+  font-size: 13px;
+  background: #0f141f;
+}
+.rift-screen .rift-columns {
+  flex: 1 1 0;
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 5fr);
+  min-height: 0;
+  overflow: hidden;
+  border-color: #212937;
+  background: #192030;
+}
+.rift-columns > * {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* 협곡 상세도 티어표처럼 화면 전체가 하나로 스크롤(스크롤바는 창 오른쪽 끝), 열 안쪽 스크롤 없음 */
+.app.rift-screen { overflow-x: hidden; overflow-y: auto; }
+.rift-screen .rift-columns {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+.rift-screen .rift-columns > * { overflow: visible; }
+/* 룬 그룹 탭: 위쪽 가로 띠(세그먼트). 같은 폭 칸, 칸 사이 구분선 없음, 선택 칸만 밝게 */
+.rift-screen .rift-rune-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.5rem;
+  background: #1d273a;
+}
+.rift-screen .rift-rune-tabs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0.375rem 0.25rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.rift-screen .rift-rune-tabs button:focus-visible { outline-offset: -0.125rem; }
+.rift-screen .rift-rune-tabs button .rift-rune-group-name { opacity: 0.55; }
+.rift-screen .rift-rune-tabs button:hover .rift-rune-group-name { opacity: 0.85; }
+.rift-screen .rift-rune-tabs button[aria-selected='true'] { background: #2a3549; }
+.rift-screen .rift-rune-tabs button[aria-selected='true'] .rift-rune-group-name { opacity: 1; }
+.rift-screen .rift-rune-tabs .rift-rune-group-name { gap: 0.25rem; }
+.rift-screen .rift-rune-tabs .rift-rune-group-name .build-asset {
+  border: 0;
+  background: transparent;
+}
+.rift-screen .rift-rune-tabs .rift-rune-group-name .build-asset,
+.rift-screen .rift-rune-tabs .rift-rune-group-name .build-asset img {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+.rift-screen .rift-rune-tabs .rift-rune-group-name > img {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+.rift-columns [role='tabpanel'] { display: block; }
+.rift-columns [role='tabpanel'] > .build-section:first-child { border-right: 0; }
+.rift-columns .build-rune-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.rift-columns .build-matchups { padding: 0.5rem; }
+.rift-columns .build-muted { color: #9facc6; }
+.rift-columns :is(.mayhem-stat-head, .mayhem-lead-stats, thead th, thead button) {
+  font-size: 12px;
+  font-weight: 600;
+}
+.rift-columns :is(.mayhem-value-stats, tbody td, tbody th) { font-size: 13px; }
+.rift-columns .build-tabs button[aria-selected='true'] { border-color: #00b0ff; }
+
+.rift-rune-tabs,
+.rift-shard-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.375rem;
+}
+.rift-rune-tabs button,
+.rift-shard-options button {
+  display: grid;
+  justify-items: start;
+  gap: 0.125rem;
+  min-width: 0;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.rift-rune-group-name,
+.rift-shard-options button > span,
+.rift-rune-pager {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.rift-rune-group-name .build-asset,
+.rift-rune-group-name .build-asset img {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.rift-rune-tabs button > span:not(:first-child) { color: #9facc6; }
+.rift-rune-pager {
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.rift-rune-pager .build-muted {
+  margin-inline-start: auto;
+  font-size: 0.75rem;
+}
+.rift-rune-pager button,
+.rift-shard-options button {
+  border: 1px solid #212937;
+  border-radius: 0.375rem;
+  color: inherit;
+  background: #1d273a;
+}
+.rift-rune-pager button {
+  width: 1.75rem;
+  height: 1.75rem;
+  font-size: 1rem;
+}
+.rift-rune-pager button:disabled { color: #9facc6; opacity: 0.5; }
+.rift-shard-options button { padding: 0.375rem 0.5rem; }
+.rift-shard-options button[aria-pressed='true'] { border-color: #00b0ff; }
+/* 협곡 상세 첫 화면은 스킬 빌드까지: 맞대결 표(상대하기 어려운 등)는 화면 바로 아래에서 시작
+   높이 = 창 - 제목 줄(위 여백만큼 더 밀어 맞대결 표가 첫 화면에 전혀 안 보이게) */
+.rift-screen .rift-first-view {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--title-bar-height));
+}
+/* 협곡 상세: 제목 아래 간격을 모두 13px로 맞춘다(협곡만) */
+/* 추천 빌드·시작 아이템·소환사 주문: 제목 간격 7px + 첫 줄 위 여백 6px */
+.rift-screen .build-section.mayhem-item-section,
+.rift-screen .build-section.mayhem-lead-section { gap: 0.4375rem; }
+/* 코어 아이템·신발: 첫 줄 위 여백이 없어 간격만 13px */
+.rift-screen .mayhem-build-gear > .build-section { gap: 0.8125rem; }
+/* 스킬 빌드: 머리 높이는 배지(26px)라 글자 아래로 4px가 더 있어 9px만 둔다 */
+.rift-screen .mayhem-skill-build .build-skill-head > h2 { line-height: 1.125rem; }
+.rift-screen .build-section.mayhem-skill-build { gap: 0.5625rem; }
+/* 아레나·칼바람 상세(ArenaChampion): 제목 아래 간격 13px, 협곡과 같은 계산. 아수라장은 제외 */
+.build-screen:has(:is(.arena-build-top, .arena-skill-build)) :is(.build-section.mayhem-item-section, .build-section.mayhem-lead-section) { gap: 0.4375rem; }
+.build-screen:has(:is(.arena-build-top, .arena-skill-build)) .mayhem-build-gear > .build-section { gap: 0.8125rem; }
+.arena-skill-build .build-skill-head > h2 { line-height: 1.125rem; }
+.arena-skill-build { gap: 0.5625rem; }
+
+.rift-screen button.build-rune-trigger {
+  padding: 0;
+  cursor: pointer;
+}
+
+.rift-screen button.build-shard-trigger {
+  padding: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
+
+.rift-screen .build-rune-tree [data-selected='false'] button.build-asset:hover:not(:focus-visible),
+.rift-screen button.build-shard-trigger[aria-pressed='false']:hover img {
+  opacity: 0.5;
+}
+
+/* 협곡 상세: 맞대결·듀오 표는 위 상자와 떨어진 별도 상자(전체 폭) */
+.rift-screen .rift-matchups-box {
+  flex: 0 0 auto;
+  padding: 0.5rem;
+  border: 0.0625rem solid #212937;
+  border-radius: 0.625rem;
+  background: #192030;
+}
+
+/* 첫 화면은 창 아래 끝까지만: 위 여백(0.75rem)과 상자 위아래 테두리(2px)를 빼서 표 제목이 첫 화면에 안 보이되 간격은 최소로 */
+/* 아레나·칼바람처럼 위 상자는 창 아래 여백(1.5rem) 위에서 둥근 모서리로 끝나고, 표 상자는 그 여백 바로 아래(첫 화면 밖)에서 시작 */
+/* 높이는 테두리 있는 상자(rift-columns)에 직접 준다(border-box): 안쪽 여백·테두리 계산 오차 없이 아래 여백이 아레나와 똑같이 1.5rem */
+.rift-screen .rift-first-view { min-height: 0; }
+.rift-screen .rift-columns { min-height: calc(100dvh - var(--title-bar-height) - 0.75rem - 1.5rem); }
+.rift-screen .rift-matchups-box { margin-block-start: 0.625rem; }
+
+/* 그리드 행이 aside 높이를 결정하고 룬 내용은 행 높이 계산에서 제외한다. */
+.rift-screen .rift-columns > .build-detail-aside {
+  display: flex;
+  flex-direction: column;
+  contain: size;
+  overflow: clip;
+}
+
+.rift-screen .build-detail-aside > [role='tabpanel'],
+.rift-screen .build-detail-aside > [role='tabpanel'] > .build-section:first-child {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+.rift-screen .build-detail-aside :is(.rift-rune-tabs, .rift-rune-pager, .rift-shard-options) {
+  flex: none;
+}
+
+/* 폴더 탭: 고른 탭은 패널 색 그대로, 나머지는 어두운 칸 */
+.rift-screen .build-detail-aside .rift-rune-tabs {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0;
+  border: 0;
+  border-radius: 0.5rem 0.5rem 0 0;
+  background: transparent;
+}
+
+.rift-screen .build-detail-aside .rift-rune-tabs button[role='tab'] {
+  container-type: inline-size;
+  padding-block: 0.5rem;
+  border-radius: 0;
+  background: #0f141f;
+}
+
+.rift-screen .build-detail-aside .rift-rune-tabs button[role='tab'] {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.25rem;
+}
+.rift-screen .build-detail-aside .rift-rune-tabs button[role='tab']:hover { background: #1f2838; }
+.rift-screen .build-detail-aside .rift-rune-tabs button[role='tab'][aria-selected='true'] {
+  background: transparent;
+  box-shadow: inset 0 -0.125rem var(--accent-surface);
+}
+.rift-screen .build-detail-aside .rift-rune-tabs button[role='tab']:focus-visible {
+  outline: 0;
+  box-shadow: inset 0 -0.125rem var(--accent-surface);
+}
+
+.rift-screen .build-detail-aside .rift-rune-tabs button[role='tab'] .rift-rune-group-name {
+  transition: opacity var(--select-motion);
+}
+
+.rift-screen .build-detail-aside .rift-rune-group-name .build-asset {
+  width: min(1.75rem, 56cqi);
+  height: min(1.75rem, 56cqi);
+}
+
+.rift-screen .build-detail-aside .rift-rune-group-name .build-asset img {
+  width: 100%;
+  height: 100%;
+}
+
+.rift-screen .build-detail-aside .rift-rune-group-name > img {
+  width: min(1.25rem, max(0px, 100cqi - min(1.75rem, 56cqi) - 0.25rem));
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.rift-screen .build-detail-aside .rift-rune-pager-controls,
+.rift-screen .build-detail-aside .rift-rune-page-picker,
+.rift-screen .build-detail-aside .rift-rune-pager-stats {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+}
+
+/* 룬 머리줄: 다른 구역 제목과 같은 14px, 알약·세로선 없이 한 줄 + 아래 구분선 */
+.rift-screen .build-detail-aside .rift-rune-pager {
+  gap: 0.5rem;
+  padding-block-end: 0.375rem;
+  border-block-end: 0.0625rem solid #1d273a;
+}
+
+.rift-screen .build-detail-aside .rift-rune-pager h2 {
+  font-size: 0.875rem;
+}
+
+.rift-screen .build-detail-aside .rift-rune-page-picker {
+  gap: 0;
+}
+
+.rift-screen .build-detail-aside .rift-rune-page-picker > span {
+  min-inline-size: 2rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.rift-screen .build-detail-aside .rift-rune-page-picker button {
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.375rem;
+  color: var(--muted);
+  background: transparent;
+}
+
+.rift-screen .build-detail-aside .rift-rune-page-picker button:hover:enabled {
+  color: #e9ecf1;
+  background: var(--border);
+}
+
+.rift-screen .build-detail-aside .rift-rune-page-picker button:focus-visible {
+  outline-offset: -0.125rem;
+}
+
+.rift-screen .build-detail-aside .rift-rune-page-picker button:disabled {
+  cursor: default;
+}
+
+.rift-screen .build-detail-aside .rift-rune-pager-stats {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  column-gap: 0.75rem;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.rift-screen .build-detail-aside .rift-rune-pager-stats [aria-hidden] {
+  display: none;
+}
+
+.rift-screen .build-detail-aside .rift-rune-pager-value {
+  color: #e9ecf1;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.rift-screen .build-detail-aside .rift-shard-options button {
+  overflow-wrap: anywhere;
+}
+
+.rift-screen .build-detail-aside .rift-shard-options button > span {
+  width: min(100%, 4.25rem);
+}
+
+.rift-screen .build-detail-aside .rift-shard-options button img {
+  max-width: calc((100% - 0.5rem) / 3);
+  height: auto;
+}
+
+.rift-screen .build-detail-aside .build-rune-grid {
+  flex: 1 1 0;
+  min-block-size: 0;
+  max-inline-size: none;
+  /* 첫 줄을 위에 붙이고 나머지 줄은 가운데에 둬 아이콘 사이 간격을 맞춘다. */
+  grid-template-rows: auto minmax(0, 0.75fr) repeat(3, minmax(0, 1fr));
+  row-gap: 0;
+  align-items: stretch;
+  container-type: size;
+}
+
+.rift-screen .build-detail-aside .build-rune-tree {
+  --rune-gap: min(3cqi, 0.625rem);
+  display: grid;
+  grid-row: span 5;
+  grid-template-rows: auto minmax(0, 0.75fr) repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 0;
+  align-items: stretch;
+  padding-inline-start: 0;
+  container-type: inline-size;
+}
+
+.rift-screen .build-detail-aside .build-rune-path { display: none; }
+
+.rift-screen .build-detail-aside .build-rune-tree > h3 {
+  margin-block-end: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.rift-screen .rift-columns .build-detail-aside [role='tabpanel'] > .build-section:first-child :is(.build-rune-slot, .build-shard-row) {
+  flex-wrap: nowrap;
+  gap: var(--rune-gap);
+  padding-block: 0;
+  min-block-size: 0;
+  container-type: size;
+}
+
+.rift-screen .build-detail-aside .build-rune-tree > .build-rune-slot:first-of-type {
+  align-items: flex-start;
+}
+
+.rift-screen .build-detail-aside .build-rune-key {
+  --rune-size: 3.75rem;
+}
+
+.rift-screen .rift-columns .build-detail-aside [role='tabpanel'] > .build-section:first-child .build-rune-slot .build-asset {
+  --rune-icon-size: min(var(--rune-size, 3.5rem), (100cqi - 3 * var(--rune-gap) - 0.5rem) / 4, 100cqh - 0.375rem);
+  inline-size: var(--rune-icon-size);
+  block-size: var(--rune-icon-size);
+}
+
+/* 보조 룬 세 줄 아래의 공통 네 번째 행을 파편 세 줄로 나눈다. */
+.rift-screen .rift-columns .build-detail-aside [role='tabpanel'] > .build-section:first-child .build-shards {
+  display: grid;
+  grid-row: 5;
+  /* 좁은 창 규칙의 center를 물려받으면 크기 컨테이너인 파편 줄 폭이 0이 된다. */
+  justify-content: normal;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  min-block-size: 0;
+  margin-block-start: 0;
+  padding-block-start: 0;
+}
+
+.rift-screen .build-detail-aside .build-shard-row li {
+  --shard-size: min(2.25rem, (100cqi - 2 * var(--rune-gap) - 0.75rem) / 3, 100cqh);
+  inline-size: var(--shard-size);
+  block-size: var(--shard-size);
+}
+
+.rift-screen .build-detail-aside .build-shard-row img {
+  inline-size: 80%;
+  block-size: 80%;
+  object-fit: contain;
+}
+
+/* 협곡 상세: 위 상자를 왼쪽(헤더·아이템·주문·스킬)과 오른쪽(룬) 두 상자로 나눔. 높이·아래 여백은 그대로 */
+.rift-screen .rift-columns {
+  gap: 0.625rem;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.rift-screen .rift-columns > :is(.build-detail-main, .build-detail-aside) {
+  border: 0.0625rem solid #212937;
+  border-radius: 0.625rem;
+  background: #192030;
+}
+
+/* 아레나·아수라장 증강 등급 탭: 안쪽 상자를 없애고 오른쪽 상자 맨 위 띠로 합침(가장자리·위 모서리 공유).
+   위로 당긴 만큼 아래 여백을 더해 검색칸·구분선(108px) 위치는 그대로 */
+.build-detail-aside > .mayhem-augment-column .augment-filters > .aram-tabs {
+  margin: -0.75rem -0.75rem 0.75rem;
+  border: 0;
+  border-block-end: 0.0625rem solid #1d273a;
+  border-radius: calc(0.625rem - 0.0625rem) calc(0.625rem - 0.0625rem) 0 0;
+  background: transparent;
+}
+
+/* 검색창도 상자 없이 탭 띠 바로 아래 한 줄로 합침. 아래 구분선은 목록 위 선을 그대로 씀.
+   높이: 탭 52+1 + 검색 54 ≈ 왼쪽 헤더 구분선(108px)과 맞춤 */
+.build-detail-aside > .mayhem-augment-column > .build-section[aria-label='증강체']:has(> .augment-filters) { gap: 0; }
+.build-detail-aside > .mayhem-augment-column .augment-filters { gap: 0; }
+.build-detail-aside > .mayhem-augment-column .augment-filters > .aram-tabs { margin-block-end: 0; }
+.build-detail-aside > .mayhem-augment-column .augment-filters > .aram-tabs button { height: 3.25rem; }
+.build-detail-aside > .mayhem-augment-column .augment-filters > .augment-search { margin-inline: -0.75rem; }
+.build-detail-aside > .mayhem-augment-column .augment-filters > .augment-search svg { inset-inline-end: 1rem; }
+.build-detail-aside > .mayhem-augment-column .augment-filters > .augment-search input {
+  height: 3.375rem;
+  padding-inline: 1rem 2.75rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  transition: background-color var(--select-motion);
+}
+.build-detail-aside > .mayhem-augment-column .augment-filters > .augment-search input:hover,
+.build-detail-aside > .mayhem-augment-column .augment-filters > .augment-search input:focus-visible {
+  background: color-mix(in srgb, var(--muted) 6%, transparent);
+}
+
+/* 탭·검색 줄이 너무 두꺼워 보여 둘 다 2.625rem로 낮추고, 두 구분선 색을 목록 위 선과 같게 */
+.build-detail-aside > .mayhem-augment-column .augment-filters > .aram-tabs button { height: 2.625rem; }
+.build-detail-aside > .mayhem-augment-column .augment-filters > .aram-tabs {
+  border-block-end-color: #1d273a;
+}
+.build-detail-aside > .mayhem-augment-column .augment-filters > .augment-search input { height: 2.625rem; }
+
+/* 검색 줄과 증강 목록을 구분: 검색 줄은 살짝 어두운 바탕, 목록 위 선은 진한 테두리색 */
+.build-detail-aside > .mayhem-augment-column .augment-filters > .augment-search input {
+  background: color-mix(in srgb, #000 12%, transparent);
+}
+.build-detail-aside > .mayhem-augment-column .augment-filters > .augment-search input:hover,
+.build-detail-aside > .mayhem-augment-column .augment-filters > .augment-search input:focus-visible {
+  background: color-mix(in srgb, #000 18%, transparent);
+}
+.build-detail-aside > .mayhem-augment-column .mayhem-augment-panel {
+  border-block-start-color: var(--border);
+}
+
+/* 증강 빈 상태: 블리츠크랭크 감정표현 */
+.augment-empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.625rem;
+  padding: 2.5rem 1rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+.augment-empty img { width: 4.5rem; height: 4.5rem; object-fit: contain; opacity: 0.9; }
+.augment-empty p { margin: 0; }
+
+/* 검색 지우기 버튼: 기본 굵은 흰 X 대신 돋보기와 같은 얇은 흐린 X */
+.augment-search input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-inline: 0.25rem 0.375rem;
+  background-color: var(--muted);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 2.5l7 7M9.5 2.5l-7 7' stroke='black' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 2.5l7 7M9.5 2.5l-7 7' stroke='black' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  opacity: 0.8;
+  cursor: pointer;
+  transition: opacity var(--select-motion), background-color var(--select-motion);
+}
+.augment-search input::-webkit-search-cancel-button:hover { opacity: 1; background-color: var(--text, #e9ecf1); }
+
+/* 증강 빈 상태: 오른쪽 상자 남는 높이를 채우고 가운데보다 조금 위에 */
+.build-detail-aside > .mayhem-augment-column .augment-empty {
+  flex: 1;
+  align-content: center;
+  padding-block: 1rem 5rem;
+}
+
+/* 티어표 검색 결과 없음: 증강 빈 상태와 같은 감정표현, 표 칸 가운데보다 조금 위 */
+.tier-panel .augment-empty.search-empty {
+  flex: 1;
+  align-content: center;
+  padding-block: 1rem 5rem;
+}
+/* 결과가 없어도 표 상자는 목록 때처럼 창 아래 여백까지 */
+.app:has(> .tier-panel > .augment-empty.search-empty) {
+  height: calc(100dvh - var(--title-bar-height));
+}
+.app > .tier-panel:has(> .augment-empty.search-empty) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  max-height: none;
+}
+
+/* 챔피언 상세 구역 여백 통일(협곡·아수라장·아레나·칼바람): 위아래 12px, 제목 아래 13px */
+.mayhem-build-gear > .build-section,
+.build-section.mayhem-skill-build { padding-block: 0.75rem; }
+.build-section.mayhem-item-section,
+.build-section.mayhem-lead-section { gap: 0.4375rem; }
+.mayhem-build-gear > .build-section { gap: 0.8125rem; }
+.mayhem-skill-build .build-skill-head > h2 { line-height: 1.125rem; }
+.build-section.mayhem-skill-build { gap: 0.5625rem; }
+/* 추천 빌드 마지막 줄 아래: 줄 안쪽 여백 6px + 6px = 다른 구역과 같은 12px */
+.build-section.mayhem-item-section { padding-block-end: 0.375rem; }
+
+/* 아레나 프리즘 목록: 아래 여백 없이 상자 바닥까지 채우고 스크롤 */
+.arena-build-side > .arena-prism-section { padding-block-end: 0; }
+
+/* Rift 상세 머리글과 빌드 상자 사이 간격 0.625rem */
+.build-header:has(.champion-detail-heading):has(+ .build-details) {
+  border-block-end: 0.0625rem solid #212937;
+  border-radius: 0.625rem;
+}
+.build-header:has(.champion-detail-heading) + .build-details {
+  margin-block-start: -0.25rem;
+  border-block-start-color: #212937;
+  border-radius: 0.625rem;
+}
+.rift-screen .rift-columns > .build-detail-main {
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.rift-screen .rift-columns > .build-detail-main > .rift-first-view {
+  flex: 1 0 auto;
+  gap: 0.625rem;
+}
+.rift-screen .rift-first-view > .build-header,
+.rift-screen .rift-first-view > .rift-build-box {
+  border: 0.0625rem solid #212937;
+  border-radius: 0.625rem;
+  background: #192030;
+}
+.rift-screen .rift-first-view > .rift-build-box {
+  flex: 1 0 auto;
+  min-width: 0;
+}
+
+/* 아레나 머리글 잘 맞는 팀원: 초상화 사이·제목 아래·오른쪽 여유 */
+.arena-header-mates { gap: 0.5rem; padding-inline-end: 0; align-self: flex-end; margin-block-end: -0.125rem; margin-inline-end: -0.125rem; }
+/* ↑ 큰 초상화 바깥 2px 테두리와 맞춰 바닥·오른쪽 여백을 왼쪽 초상화와 같게 */
+.arena-header-mates > ul { gap: 0.625rem; }
+.arena-header-mates .counter-portrait { width: 2.875rem; height: 2.875rem; }
+.arena-header-mates .counter-portrait .champion-portrait { width: 100%; height: 100%; }
+
+/* 협곡 룬 파편 크기 36→30px(사용자 지시). 줄 높이는 그대로 */
+.rift-screen .build-detail-aside .build-shard-row li { --shard-size: min(1.875rem, (100cqi - 2 * var(--rune-gap) - 0.75rem) / 3, 100cqh); }
+
+/* 룬 머리줄 승률·픽률·게임: 다른 구역 통계 줄(12px, 보통 굵기, "N 게임")과 같게 */
+.rift-screen .build-detail-aside .rift-rune-pager-value { font-size: inherit; font-weight: inherit; }
+
+/* 룬 머리줄 다듬기: 제목과 페이지 선택 사이 여유, 화살표 글자 키움, 현재 페이지 숫자만 밝게 */
+.rift-screen .build-detail-aside .rift-rune-pager-controls { gap: 0.625rem; }
+.rift-screen .build-detail-aside .rift-rune-page-picker button { font-size: 1rem; line-height: 1; }
+.rift-screen .build-detail-aside .rift-rune-page-picker > span { font-variant-numeric: tabular-nums; }
+.rift-screen .build-detail-aside .rift-rune-page-current { color: #e9ecf1; font-weight: 600; }
+/* 협곡 룬 트리 모으기(사용자 선택 "룬 모으고 아래는 비우기"): 줄을 고정 높이로 위에 모으고, 남는 높이는 패널 아래로.
+   subgrid·크기 컨테이너를 쓰지 않는다(앱 화면에서 줄이 0으로 접힘). 두 트리는 줄 높이를 같게 고정해 줄을 맞춘다. */
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-grid { flex: none; grid-template-rows: auto; row-gap: 0; align-items: start; container-type: inline-size; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree { grid-row: auto; grid-template-rows: auto repeat(4, auto); row-gap: 0.5rem; align-content: start; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree > h3 { margin-block-end: 0.25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child :is(.build-rune-slot, .build-shard-row) { container-type: normal; min-block-size: auto; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree > .build-rune-slot { block-size: 4rem; align-items: center; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-slot .build-asset { --rune-icon-size: min(var(--rune-size, 3.5rem), (100cqi - 3 * var(--rune-gap) - 0.5rem) / 4); }
+.rift-screen .build-detail-aside .build-rune-slot + .build-rune-slot::before { top: -0.25rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shards { grid-row: auto; grid-template-rows: repeat(3, auto); row-gap: 0.375rem; }
+.rift-screen .build-detail-aside .build-shard-row li { --shard-size: min(1.875rem, (100cqi - 2 * var(--rune-gap) - 0.75rem) / 3); }
+/* 롤 클라이언트처럼 보조 룬은 맨 위(핵심 룬 높이)부터 시작하고, 줄·아이콘을 조금 작게 해 파편까지 메인 4줄 높이 안에 모은다. */
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree:has(.build-shards) > .build-rune-slot { block-size: 3.25rem; --rune-size: 2.75rem; }
+/* 파편 줄 사이·구분선 아래 여유(사용자 지시) */
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shards { row-gap: 0.75rem; margin-block-start: 0.5rem; padding-block-start: 0.75rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shard-row { column-gap: 1.25rem; }
+/* 롤 클라이언트식 트리 세로줄과 줄마다 마디 점(사용자 지시). 파편 줄 마디는 금색. */
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree { padding-inline-start: 1.25rem; }
+.rift-screen .build-detail-aside .build-rune-path { display: block; top: 2rem; bottom: 1rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child :is(.build-rune-slot, .build-shard-row) { position: relative; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child :is(.build-rune-slot, .build-shard-row)::after {
+  --node: 0.625rem;
+  position: absolute;
+  top: calc(50% - var(--node) / 2);
+  left: calc(-1.25rem + 0.3125rem - var(--node) / 2);
+  inline-size: var(--node);
+  block-size: var(--node);
+  box-sizing: border-box;
+  border: 0.125rem solid var(--node-color, var(--tree-color));
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--node-color, var(--tree-color)) 0 32%, #0f141f 36%);
+  content: '';
+}
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key::after { --node: 0.875rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shard-row::after { --node: 0.5rem; --node-color: #c8aa6e; }
+/* 롤 클라이언트 배치(사용자 제시): 보조 마디는 고른 줄에만, 파편은 금색 세로줄 따로, 파편 바닥을 메인 마지막 줄에 맞춘다. */
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree:has(.build-shards) > .build-rune-slot { block-size: 2.875rem; --rune-size: 2.5rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree:has(.build-shards) > .build-rune-slot:not(:has([data-selected="true"]))::after { display: none; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shards { position: relative; margin-block-start: 0; }
+/* 파편 구간은 계열색 줄 위에 불투명 금색 줄을 덮어 따로 그린다. */
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shards::before {
+  position: absolute;
+  top: 0.75rem;
+  bottom: 0;
+  left: -1rem;
+  inline-size: 0.125rem;
+  background: linear-gradient(#c8aa6e, #8a7547);
+  content: '';
+}
+/* 롤 클라이언트처럼 높이 맞춤: 메인 줄 중심 2·6.5·11·15.5rem. 파편 첫 줄=메인 3번째 줄, 파편 끝 줄=메인 마지막 줄. 보조 3줄(2.75rem)+구분 여백이 그 위를 채운다. */
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree:has(.build-shards) > .build-rune-slot { block-size: 2.75rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shards { row-gap: 0.375rem; margin-block-start: 0; padding-block-start: 0.8125rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shards::before { top: 0.8125rem; }
+/* 승률·픽률·게임은 메인 룬 아래, 룬 머리줄은 가운데, 보조 줄은 다시 넉넉하게(사용자 지시). */
+.rift-screen .build-detail-aside .rift-rune-pager { justify-content: center; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree > .rift-rune-pager-stats {
+  justify-content: center;
+  margin: 0.75rem 0 0;
+  block-size: 1.25rem;
+}
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree:has(> .rift-rune-pager-stats) > .build-rune-path { bottom: 3rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree:has(.build-shards) > .build-rune-slot { block-size: 3.25rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shards { row-gap: 0.625rem; padding-block-start: 0.75rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shards::before { top: 0.75rem; }
+/* 룬 더 여유 있게(사용자 지시): 메인 줄 4→4.5rem, 보조 줄 3.25→3.75rem. 통계는 트리 아래에 띄우고(두 줄이어도 조합 카드와 안 겹치게) 세로줄은 마지막 룬에서 끝낸다. */
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree > .build-rune-slot { block-size: 4.5rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree:has(.build-shards) > .build-rune-slot { block-size: 3.75rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shards { margin-block-start: 0.25rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree:has(> .rift-rune-pager-stats) { margin-block-end: 3rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree:has(> .rift-rune-pager-stats) > .build-rune-path { bottom: 1rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree > .rift-rune-pager-stats {
+  position: absolute;
+  top: calc(100% + 0.625rem);
+  left: 1.25rem;
+  right: 0;
+  margin: 0;
+  block-size: auto;
+  row-gap: 0.125rem;
+}
+
+/* 12-05 블리츠식 룬 트리: 세로줄·노드 없이 원형 격자, 미선택은 흐리게, 선택은 트리색 링. */
+.rift-screen .build-detail-aside .build-rune-path { display: none; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child :is(.build-rune-slot, .build-shard-row)::after,
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shards::before,
+.rift-screen .build-detail-aside .build-rune-slot + .build-rune-slot::before { display: none; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree { padding-inline-start: 0; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-slot { justify-content: center; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-slot .build-asset {
+  border: 0.0625rem solid rgb(255 255 255 / 0.08);
+  background: radial-gradient(circle at 50% 35%, #1d273a, #0f141f 70%);
+  box-shadow: none;
+  transition: box-shadow var(--select-motion, 160ms ease), filter var(--select-motion, 160ms ease), opacity var(--select-motion, 160ms ease);
+}
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree [data-selected="false"] .build-asset:not(:focus-visible) { filter: grayscale(1) brightness(0.8); opacity: 0.45; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-slot li[data-selected="true"] .build-asset {
+  border-color: transparent;
+  box-shadow: 0 0 0 0.125rem var(--tree-color), 0 0 0.875rem color-mix(in srgb, var(--tree-color) 45%, transparent);
+}
+/* 핵심 룬은 원 배경 없이 그림만 크게. */
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key .build-asset,
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key li[data-selected="true"] .build-asset {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key li[data-selected="true"] .build-asset img {
+  filter: drop-shadow(0 0 0.5rem color-mix(in srgb, var(--tree-color) 60%, transparent));
+}
+/* 파편: 작은 원, 선택은 주황 금색 링. */
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shards { border-top: 0; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shard-row { justify-content: center; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shard-row li {
+  border: 0.0625rem solid rgb(255 255 255 / 0.08);
+  background: #0f141f;
+}
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shard-row li[data-selected="true"] {
+  border: 0.125rem solid #d5a038;
+  box-shadow: 0 0 0.5rem rgb(213 160 56 / 0.35);
+}
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree > .rift-rune-pager-stats { left: 0; text-align: center; justify-content: center; }
+
+/* 12-05 블리츠 배치 2차: 한글 제목은 숨기고(읽기용만) 위에 작은 계열 아이콘 줄, 원은 회색 링. */
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree > h3 {
+  position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0;
+}
+.build-rune-style-row { display: flex; justify-content: center; align-items: center; gap: 0.75rem; block-size: 1.5rem; margin-block-end: 0.75rem; }
+.build-rune-style-row span { display: grid; place-items: center; inline-size: 1.25rem; block-size: 1.25rem; }
+.build-rune-style-row img { inline-size: 100%; block-size: 100%; filter: grayscale(1) brightness(0.9); opacity: 0.4; }
+.build-rune-style-row span[data-selected="true"] img { filter: drop-shadow(0 0 0.25rem color-mix(in srgb, var(--tree-color) 55%, transparent)); opacity: 1; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree > .build-rune-slot,
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree:has(.build-shards) > .build-rune-slot {
+  block-size: auto; padding-block: 0.25rem; --rune-size: 2.75rem; column-gap: 0.625rem; justify-content: center;
+}
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree > .build-rune-key { --rune-size: 3.5rem; padding-block-end: 0.75rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-slot:not(.build-rune-key) .build-asset {
+  border: 0.125rem solid rgb(255 255 255 / 0.28); background: #0f141f; box-sizing: border-box;
+}
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree [data-selected="false"] .build-asset:not(:focus-visible) { filter: grayscale(1); opacity: 0.55; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-slot:not(.build-rune-key) li[data-selected="true"] .build-asset {
+  border-color: color-mix(in srgb, var(--tree-color) 70%, white); box-shadow: 0 0 0.625rem color-mix(in srgb, var(--tree-color) 40%, transparent);
+}
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shards { margin-block-start: 0.25rem; padding-block-start: 0.25rem; row-gap: 0.375rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shard-row { column-gap: 0.875rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shard-row li {
+  border: 0.125rem solid rgb(255 255 255 / 0.22); box-sizing: border-box;
+}
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shard-row li[data-selected="true"] {
+  border-color: #ffc562; box-shadow: 0 0 0.375rem rgb(255 197 98 / 0.35);
+}
+
+/* 12-05 핵심 룬 정리: 선택 시 뒤 광채·원 배경 없이 그림만, 간격 좁혀 블리츠처럼. */
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key :is(li, .build-asset) {
+  background: transparent; border-color: transparent; box-shadow: none;
+}
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key li[data-selected="true"] .build-asset img { filter: none; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree > .build-rune-key { --rune-size: 3.25rem; column-gap: 0.25rem; padding-block-end: 0.375rem; align-items: center; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key .build-asset img { transform: scale(1.15); }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree [data-selected="false"] .build-rune-key .build-asset:not(:focus-visible),
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key [data-selected="false"] .build-asset:not(:focus-visible) { opacity: 0.4; }
+.build-rune-style-row { margin-block-end: 0.5rem; }
+
+/* 12-05 핵심 룬 크게(블리츠처럼 일반 룬보다 확실히 크게). */
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree > .build-rune-key { column-gap: 0; padding-block-end: 0.25rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key .build-asset { --rune-icon-size: 4rem; inline-size: 4rem; block-size: 4rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key .build-asset img { transform: scale(1.3); }
+
+/* 12-05 핵심 룬 크기 조정: 4개 계열이 열 밖으로 나가지 않게 */
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key .build-asset { --rune-icon-size: 3.5rem; inline-size: 3.5rem; block-size: 3.5rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key .build-asset img { transform: scale(1.15); }
+
+/* 12-05 룬 여유: 핵심 룬 줄 살짝 좁힘, 일반 룬 48px */
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree > .build-rune-key > li + li { margin-inline-start: -0.25rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree > .build-rune-slot:not(.build-rune-key) { --rune-size: 3rem; }
+
+/* 12-05 계열 아이콘 줄 또렷하게 */
+.build-rune-style-row span:not([data-selected="true"]) img { filter: grayscale(1) brightness(1.15); opacity: 0.6; }
+
+/* 12-05 계열 아이콘 줄 블리츠에 맞춤: 크게, 안 고른 건 어두운 회색, 고른 건 빛번짐 없이 */
+.build-rune-style-row { block-size: 1.75rem; }
+.build-rune-style-row span { inline-size: 1.5rem; block-size: 1.5rem; }
+.build-rune-style-row span:not([data-selected="true"]) img { filter: grayscale(1) brightness(0.7); opacity: 0.75; }
+.build-rune-style-row span[data-selected="true"] img { filter: none; opacity: 1; }
+
+/* 12-05 룬 페이지 선택: "룬" 제목 숨김, ‹1/5› 대신 번호 칸 */
+.rift-rune-pager-controls h2.visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
+.rift-rune-page-dots { display: flex; justify-content: center; gap: 0.25rem; }
+.rift-rune-page-dots button {
+  inline-size: 1.75rem; block-size: 1.5rem; padding: 0; border: 0; border-radius: 0.25rem;
+  background: transparent; color: #9facc6; font: 600 12px/1 Pretendard, sans-serif; cursor: pointer;
+  transition: background-color var(--select-motion), color var(--select-motion);
+}
+.rift-rune-page-dots button:hover { background: #1f2838; color: #e9ecf1; }
+.rift-rune-page-dots button[aria-pressed="true"] { background: #00b0ff; color: #0f141f; }
+.rift-rune-page-dots button:focus-visible { outline: 2px solid #00b0ff; outline-offset: 1px; }
+
+/* 12-05 룬 페이지 선택을 작은 점으로 */
+.rift-rune-page-dots { gap: 0; }
+.rift-rune-page-dots button { inline-size: 1.25rem; block-size: 1.25rem; display: grid; place-items: center; background: transparent; border-radius: 50%; }
+.rift-rune-page-dots button::before { content: ""; inline-size: 0.5rem; block-size: 0.5rem; border-radius: 50%; background: #2a3549; transition: background-color var(--select-motion), transform var(--select-motion); }
+.rift-rune-page-dots button:hover { background: transparent; }
+.rift-rune-page-dots button:hover::before { background: #9facc6; }
+.rift-rune-page-dots button[aria-pressed="true"] { background: transparent; }
+.rift-rune-page-dots button[aria-pressed="true"]::before { background: #00b0ff; transform: scale(1.2); }
+
+/* 12-05 룬 페이지 점을 룬 아래(조합 카드 위)로, 구분선 없이 */
+.rift-screen .build-detail-aside .rift-rune-pager { justify-content: center; border-block-end: 0; padding-block: 0 0.5rem; }
+
+
+/* 12-05 계열 아이콘 줄 조금 작게(사용자): 1.5→1.25rem */
+.build-rune-style-row { block-size: 1.5rem; }
+.build-rune-style-row span { inline-size: 1.25rem; block-size: 1.25rem; }
+
+/* 12-05 계열 아이콘 줄 블리츠 크기(사용자 제시 화면): 아이콘 약 16px, 사이 6px */
+.build-rune-style-row { block-size: 1.25rem; column-gap: 0.375rem; }
+.build-rune-style-row span { inline-size: 1rem; block-size: 1rem; }
+
+/* 12-05 계열 아이콘 줄 위치 블리츠처럼: 핵심 룬과 사이를 넓게(약 12→24px) */
+.build-rune-style-row { margin-block-end: 1.25rem; }
+
+/* 12-05 룬 배치 블리츠처럼(사용자 비교 화면): 두 트리를 내용 폭으로 모아 가운데, 사이 1.5rem.
+   트리의 inline-size 컨테이너가 내용 폭을 0으로 만들어 룬이 쪼그라들었으므로 해제(cqi는 룬 격자 기준). */
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-grid { grid-template-columns: max-content max-content; justify-content: center; column-gap: 1.5rem; }
+.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-grid > .build-rune-tree { container-type: normal; }
+/* 계열 아이콘 줄: 블리츠처럼 아이콘 사이 넓게 */
+.build-rune-style-row { column-gap: 1rem; }
+.build-rune-style-row span { inline-size: 1.125rem; block-size: 1.125rem; }
+
+/* 12-05 계열 아이콘 간격 블리츠처럼(사용자 비교 1=블리츠): 가로 16→10px, 핵심 룬과 사이 20→12px */
+.build-rune-style-row { column-gap: 0.625rem; margin-block-end: 0.75rem; }
+
+/* 12-05 블리츠 룬 CSS 이식(사용자 지시: 간격·배치·색만, 선택 테두리 색은 우리 것 유지). 출처 blitz.gg rune-trees svelte-13juzro/1gew7n5 */
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-grid { --base-rune-size: 10.2cqi; display: flex; justify-content: center; align-items: flex-start; gap: calc(var(--base-rune-size) / 3); }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-grid > .build-rune-tree { display: flex; flex-direction: column; gap: 0.75rem; padding: 0; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-style-row { display: flex; justify-content: center; gap: 0.25rem; block-size: auto; margin: 0; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-style-row span { inline-size: auto; block-size: auto; padding: 0.125rem; border-radius: 50%; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-style-row img { inline-size: 1.25rem; block-size: 1.25rem; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-style-row span:not([data-selected="true"]) img { filter: saturate(0); opacity: 0.5; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-style-row span[data-selected="true"] img { filter: none; opacity: 1; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree > .build-rune-slot, .rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree:has(.build-shards) > .build-rune-slot { display: flex; justify-content: center; align-items: center; gap: calc(var(--base-rune-size) / 5); block-size: auto; min-block-size: 0; margin: 0; padding: 0; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree > .build-rune-slot::before { content: none; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree > .build-rune-key { gap: 0; padding: 0; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree > .build-rune-key > li + li { margin: 0; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-slot .build-asset { --rune-icon-size: var(--base-rune-size); inline-size: var(--base-rune-size); block-size: var(--base-rune-size); border-width: 2px; background: transparent; box-shadow: none; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key .build-asset, .rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key :is(li, .build-asset) { --rune-icon-size: calc(var(--base-rune-size) * 1.5); inline-size: calc(var(--base-rune-size) * 1.5); block-size: calc(var(--base-rune-size) * 1.5); border: none; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key .build-asset img { transform: none; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree [data-selected="false"] .build-asset:not(:focus-visible) { opacity: 0.38; filter: saturate(0.25); border-color: #1d273a; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key [data-selected="false"] .build-asset:not(:focus-visible) { opacity: 0.38; filter: saturate(0.25); }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-tree [data-selected="false"] .build-asset img { filter: none; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-slot:not(.build-rune-key) li[data-selected="true"] .build-asset { box-shadow: none; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shards { display: flex; flex-direction: column; gap: 0.75rem; margin: 0; padding: 0; border: 0; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shard-row { display: flex; justify-content: center; gap: calc(var(--base-rune-size) / 5); }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shard-row li { --shard-size: calc(var(--base-rune-size) * 0.65); inline-size: var(--shard-size); block-size: var(--shard-size); border-width: 2px; background: transparent; box-shadow: none; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shard-row li[data-selected="false"] { opacity: 0.6; filter: saturate(0.6); border-color: #1d273a; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shard-row li[data-selected="true"] { box-shadow: none; }
+
+/* 12-05 블리츠 이식 미세 조정: 핵심 룬 1.5→1.3배(가장자리 여백), 줄 간격 12→16px */
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key .build-asset, .rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-key :is(li, .build-asset) { --rune-icon-size: calc(var(--base-rune-size) * 1.3); inline-size: calc(var(--base-rune-size) * 1.3); block-size: calc(var(--base-rune-size) * 1.3); }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-grid > .build-rune-tree { gap: 1rem; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shards { gap: 1rem; }
+
+/* 12-05 선택 테두리는 원래 우리 것(핵심 룬 제외): 트리색 테두리+번짐, 파편 금색+번짐 */
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-slot:not(.build-rune-key) li[data-selected="true"] .build-asset { border-color: color-mix(in srgb, var(--tree-color) 70%, white); box-shadow: 0 0 0.625rem color-mix(in srgb, var(--tree-color) 40%, transparent); }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shard-row li[data-selected="true"] { border-color: #ffc562; box-shadow: 0 0 0.375rem rgb(255 197 98 / 0.35); }
+/* 12-05 선택 안 된 테두리도 원래 우리 것(핵심 룬 제외) */
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-rune-slot:not(.build-rune-key) [data-selected="false"] .build-asset:not(:focus-visible) { border-color: rgb(255 255 255 / 0.28); }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child .build-shard-row li[data-selected="false"] { border-color: rgb(255 255 255 / 0.22); }
+
+/* 12-05 승률·픽률·게임 정리: 주 트리 밑에서 빼서 두 트리 아래 가운데 한 줄, 라벨은 흐리게·값은 진하게, 가운데점 구분 */
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child > .rift-rune-pager-stats { position: static; display: flex; justify-content: center; align-items: baseline; flex-wrap: nowrap; gap: 0 0.5rem; margin: 1.25rem 0 0; padding: 0; block-size: auto; inline-size: auto; color: rgb(255 255 255 / 0.55); font-size: 0.8125rem; white-space: nowrap; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child > .rift-rune-pager-stats [aria-hidden] { display: inline; margin-inline-end: 0.5rem; color: rgb(255 255 255 / 0.3); }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child > .rift-rune-pager-stats .rift-rune-pager-value { color: #e9ecf1; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* 12-05 오른쪽 패널 세로 균형: 파편 조합은 패널 바닥에 붙이고, 룬·통계·점 묶음은 남는 높이 가운데 */
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child > :first-child { margin-block-start: auto; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child > .rift-shard-options { margin-block-start: auto; }
+
+/* 12-05 협곡 맞대결 초상화 격자 */
+.rift-screen .rift-matchups-box { gap: 0; padding: 0; }
+.rift-screen .rift-matchups-box .build-matchup { border: 0; border-radius: 0; background: transparent; }
+/* 구분선은 위아래를 띄운 짧은 선(::before)으로 그린다 */
+.rift-screen .rift-matchups-box .build-matchup { position: relative; }
+.rift-screen .rift-matchups-box .build-matchup + .build-matchup::before {
+  content: ''; position: absolute; inset-block: 0.875rem; inset-inline-start: -1.5rem;
+  width: 0.0625rem; background: #2a3549; pointer-events: none;
+}
+.rift-screen .rift-matchups-box .build-matchup h2 { padding: 0.75rem 0.75rem 0.5rem; font-size: 0.875rem; font-weight: 600; }
+
+.rift-matchup-grid {
+  --portrait-size: 2.875rem;
+  --column-gap: 0.625rem;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: var(--portrait-size);
+  justify-content: center;
+  gap: 0.625rem var(--column-gap);
+  margin: 0 auto;
+  padding: 0.25rem 0 0.75rem;
+  list-style: none;
+}
+
+.rift-matchup-anchor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 0.375rem;
+}
+
+.rift-matchup-anchor:focus-visible {
+  outline: 0.125rem solid var(--accent);
+  outline-offset: 0.125rem;
+}
+
+.rift-matchup-grid .counter-portrait {
+  width: var(--portrait-size);
+  height: var(--portrait-size);
+}
+
+
+.rift-matchup-empty {
+  margin: 0;
+  padding: 0.25rem 0.75rem 0.75rem;
+  color: #9facc6;
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+/* 12-05 협곡 파편 조합 카드 다듬기 */
+.rift-shard-options { gap: 0.5rem; }
+.rift-shard-options button {
+  gap: 0.375rem;
+  padding: 0.5rem 0.625rem;
+  border-color: #212937;
+  border-radius: 0.5rem;
+  background: #192030;
+  cursor: pointer;
+}
+.rift-shard-options button:hover { border-color: #212937; }
+.rift-shard-options button[aria-pressed='true'] {
+  border-color: #00b0ff;
+  background: rgb(0 176 255 / 0.12);
+}
+.rift-shard-options button > span:first-child { gap: 0.25rem; }
+.rift-shard-options .rift-shard-stats {
+  display: block;
+  width: auto;
+  color: rgb(255 255 255 / 0.55);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.rift-shard-options .rift-shard-stats > [aria-hidden] { color: rgb(255 255 255 / 0.3); }
+.rift-screen .build-detail-aside .rift-shard-options button > .rift-shard-stats { width: auto; }
+/* 12-05 파편 카드: 아이콘 왼쪽, 픽률·승률 오른쪽 한 줄 */
+.rift-shard-options button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.rift-shard-options button > span:first-child { flex: none; }
+/* 12-05 파편 카드: 픽률·승률 두 줄, 오른쪽 정렬 */
+.rift-shard-options .rift-shard-stats {
+  display: grid;
+  justify-items: end;
+  gap: 0.125rem;
+  line-height: 1.25;
+}
+/* 12-05 파편 카드 아이콘 키우기 */
+.rift-shard-options button > span:first-child img,
+.rift-screen .build-detail-aside .rift-shard-options button > span:first-child img {
+  width: 1.75rem;
+  height: 1.75rem;
+  max-width: none;
+}
+.rift-screen .build-detail-aside .rift-shard-options button > span:first-child { width: auto; }
+/* 12-05 파편 카드 아이콘 원형 테두리 */
+.rift-shard-options button > span:first-child img,
+.rift-screen .build-detail-aside .rift-shard-options button > span:first-child img {
+  box-sizing: border-box;
+  width: 2rem;
+  height: 2rem;
+  padding: 0.3125rem;
+  border: 1px solid #212937;
+  border-radius: 50%;
+  background: #1d273a;
+}
+/* 12-05 파편 카드 선택 표시: 파란 카드 대신 룬 페이지처럼 금색 아이콘 링 */
+.rift-shard-options button[aria-pressed='true'] {
+  border-color: #212937;
+  background: #2a3549;
+}
+.rift-shard-options button[aria-pressed='true'] > span:first-child img,
+.rift-screen .build-detail-aside .rift-shard-options button[aria-pressed='true'] > span:first-child img {
+  border-color: #ffc562;
+  box-shadow: 0 0 0.375rem rgb(255 197 98 / 0.35);
+}
+.rift-shard-options button[aria-pressed='false'] > span:first-child img {
+  opacity: 0.7;
+  filter: saturate(0.7);
+  transition: opacity var(--select-motion), filter var(--select-motion), border-color var(--select-motion), box-shadow var(--select-motion);
+}
+.rift-shard-options button[aria-pressed='false']:hover > span:first-child img { opacity: 1; filter: none; }
+.rift-shard-options button[aria-pressed='false'] .rift-rune-pager-value { color: #c4c7d0; }
+/* 12-05 파편 카드 세로 4개 한 열 */
+.rift-shard-options { grid-template-columns: minmax(0, 1fr); gap: 0.375rem; }
+.rift-shard-options button { padding: 0.375rem 0.625rem; }
+.rift-shard-options .rift-shard-stats { display: flex; gap: 0.75rem; }
+/* 12-05 파편 카드 선택 표시: 금색 링 대신 왼쪽 파란 막대 */
+.rift-shard-options button[aria-pressed='true'] {
+  border-color: #212937;
+  background: #2a3549;
+  box-shadow: inset 0.1875rem 0 0 #00b0ff;
+}
+.rift-shard-options button[aria-pressed='true'] > span:first-child img,
+.rift-screen .build-detail-aside .rift-shard-options button[aria-pressed='true'] > span:first-child img {
+  border-color: #212937;
+  box-shadow: none;
+}
+/* 12-05 파편 카드 선택 표시 강화: 파란 테두리+옅은 파란 배경+체크, 비선택은 더 흐리게 */
+.rift-shard-options button[aria-pressed='true'] {
+  border-color: #00b0ff;
+  background: rgb(0 176 255 / 0.16);
+  box-shadow: inset 0.1875rem 0 0 #00b0ff;
+}
+.rift-shard-options button[aria-pressed='true'] .rift-shard-stats { color: rgb(255 255 255 / 0.7); }
+.rift-shard-options button[aria-pressed='true']::after {
+  content: '✓';
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 50%;
+  background: #00b0ff;
+  color: #0f141f;
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+.rift-shard-options button[aria-pressed='true'] .rift-shard-stats { margin-inline-start: auto; }
+.rift-shard-options button[aria-pressed='false'] { background: #1c2433; }
+.rift-shard-options button[aria-pressed='false'] > span:first-child img { opacity: 0.7; }
+.rift-shard-options button[aria-pressed='false'] .rift-shard-stats { color: rgb(255 255 255 / 0.4); }
+.rift-shard-options button[aria-pressed='false'] .rift-rune-pager-value { color: #8d8f99; font-weight: 500; }
+.rift-shard-options button[aria-pressed='false']:hover { border-color: #212937; background: #1f2838; }
+/* 12-05 파편 카드: 왼쪽 막대 제거 */
+.rift-shard-options button[aria-pressed='true'] { box-shadow: none; }
+/* 12-05 룬 머리줄 복원: 위쪽에 "룬" 제목 왼쪽, ‹1/6› 오른쪽, 아래 구분선 */
+.rift-screen .build-detail-aside .rift-rune-pager {
+  justify-content: stretch;
+  padding-block: 0 0.375rem;
+  margin-block-end: 0.75rem;
+  border-block-end: 0.0625rem solid #1d273a;
+}
+.rift-screen .build-detail-aside .rift-rune-pager-controls { flex: 1; justify-content: space-between; }
+.rift-screen .build-detail-aside .rift-rune-pager h2 { margin: 0; font-size: 0.875rem; }
+/* 12-05 룬 승률·픽률·게임 줄을 룬 트리 위로 */
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child > .rift-rune-pager-stats { margin: 0 0 0.75rem; }
+/* 12-05 룬 머리줄 하나로: 제목 · 가운데 수치 · 넘기개, 구분선 없음, 화살표 밝게 */
+.rift-screen .build-detail-aside .rift-rune-pager { border-block-end: 0; padding-block-end: 0; }
+.rift-screen .build-detail-aside .rift-rune-pager-controls { gap: 0.5rem; }
+.rift-screen .build-detail-aside .rift-rune-pager-controls > .rift-rune-pager-stats { flex: 1; justify-content: center; gap: 0 0.5rem; margin: 0; color: rgb(255 255 255 / 0.55); font-size: 0.75rem; white-space: nowrap; min-inline-size: 0; }
+.rift-screen .build-detail-aside .rift-rune-pager-controls > .rift-rune-pager-stats [aria-hidden] { margin-inline-end: 0.5rem; color: rgb(255 255 255 / 0.3); }
+.rift-screen .build-detail-aside .rift-rune-pager-controls > .rift-rune-pager-stats .rift-rune-pager-value { color: #f3f4f6; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rift-screen .build-detail-aside .rift-rune-page-picker button:enabled { color: #e9ecf1; }
+.rift-screen .build-detail-aside .rift-rune-page-picker button:disabled { color: rgb(255 255 255 / 0.2); }
+.rift-screen .build-detail-aside .rift-rune-page-picker > span { color: #9facc6; }
+/* 12-05 룬 머리줄 간격: 수치 사이 · 다시 표시, 탭과 머리줄 사이 줄이기 */
+.rift-screen.rift-screen .build-detail-aside .rift-rune-pager-controls > .rift-rune-pager-stats [aria-hidden] { display: inline; }
+.rift-screen.rift-screen .build-detail-aside .rift-rune-pager { margin-block: -0.375rem 0.5rem; }
+/* 12-05 룬 머리줄을 탭 바로 아래에 붙이기(위 auto 여백 해제) */
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child > .rift-rune-pager:first-child { margin-block: 0 0.5rem; }
+
+/* 12-05 룬 통계를 룬 아래 빈 곳에 세 줄로 */
+.rift-screen.rift-screen .rift-columns .build-detail-aside [role="tabpanel"] > .build-section:first-child > .rift-rune-stack { display: grid; grid-template-columns: auto auto; justify-content: center; column-gap: 1.25rem; row-gap: 0.375rem; margin: auto auto 0; padding: 0.625rem 1rem; border-inline-start: 2px solid #212937; }
+.rift-rune-stack > div { display: contents; }
+.rift-rune-stack dt { color: #9facc6; font-size: 0.75rem; align-self: baseline; }
+.rift-rune-stack dd { margin: 0; color: #f3f4f6; font-size: 0.9375rem; font-weight: 600; font-variant-numeric: tabular-nums; text-align: end; align-self: baseline; }
+
+/* 12-05 룬 통계를 주 룬 트리 아래 빈 곳으로, 글씨 작게 */
+.rift-screen.rift-screen .rift-columns .build-detail-aside .build-rune-tree > .rift-rune-stack { display: grid; grid-template-columns: auto auto; justify-content: center; column-gap: 0.875rem; row-gap: 0.25rem; margin: 0.25rem 0 0; padding: 0.25rem 0 0.25rem 0.75rem; border-inline-start: 2px solid #212937; align-self: center; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside .rift-rune-stack dt { font-size: 0.6875rem; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside .rift-rune-stack dd { font-size: 0.8125rem; }
+
+/* 12-05 룬 머리줄 다듬기: 페이지 점 표시, 통계는 값 위·라벨 아래 가로 셋 */
+.rift-screen.rift-screen .build-detail-aside .rift-rune-pager-controls h2 { font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.02em; color: #e9ecf1; }
+.rift-screen.rift-screen .build-detail-aside .rift-rune-page-picker { display: flex; align-items: center; gap: 0.375rem; }
+.rift-rune-dots { display: flex; align-items: center; gap: 0.3125rem; }
+.rift-rune-dot { inline-size: 0.375rem; block-size: 0.375rem; padding: 0; border: 0; border-radius: 999px; background: rgb(255 255 255 / 0.2); cursor: pointer; transition: inline-size var(--select-motion, 160ms ease), background-color var(--select-motion, 160ms ease); }
+.rift-rune-dot:hover { background: rgb(255 255 255 / 0.45); }
+.rift-rune-dot[aria-current="true"] { inline-size: 1rem; background: var(--accent, #29b9ff); }
+.rift-rune-dot:focus-visible { outline: 2px solid var(--accent, #29b9ff); outline-offset: 2px; }
+
+.rift-screen.rift-screen .rift-columns .build-detail-aside .build-rune-tree > .rift-rune-stack { display: flex; justify-content: center; gap: 0; margin: 0.5rem 0 0; padding: 0; border: 0; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside .rift-rune-stack > div { display: flex; flex-direction: column-reverse; align-items: center; gap: 0.125rem; padding-inline: 0.625rem; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside .rift-rune-stack > div + div { border-inline-start: 1px solid #212937; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside .rift-rune-stack dt { font-size: 0.625rem; color: #9facc6; }
+.rift-screen.rift-screen .rift-columns .build-detail-aside .rift-rune-stack dd { font-size: 0.8125rem; text-align: center; }
+
+/* 12-05 룬 통계: 라벨 위·값 아래 */
+.rift-screen.rift-screen .rift-columns .build-detail-aside .rift-rune-stack > div { flex-direction: column; }
+/* 12-05 룬 머리줄: 룬·‹1/N› 왼쪽, 픽률 오른쪽 */
+.rift-screen.rift-screen .build-detail-aside .rift-rune-pager-controls > .rift-rune-pager-stats { justify-content: flex-end; }
+.rift-screen.rift-screen .build-detail-aside .rift-rune-pager-controls > .rift-rune-page-picker { margin-inline-start: 0.75rem; }
+/* 12-05 룬 페이지 넘김 시인성: 제목과 세로 구분선, 버튼 칸 키움, 끝 화살표 덜 흐리게 */
+.rift-screen.rift-screen .build-detail-aside .rift-rune-pager-controls > .rift-rune-page-picker { margin-inline-start: 0.625rem; padding-inline-start: 0.625rem; border-inline-start: 1px solid #212937; gap: 0.125rem; }
+.rift-screen.rift-screen .build-detail-aside .rift-rune-page-picker button { inline-size: 1.5rem; block-size: 1.5rem; display: grid; place-items: center; padding: 0; border-radius: 0.375rem; font-size: 1.125rem; transition: background-color var(--select-motion), color var(--select-motion); }
+.rift-screen.rift-screen .build-detail-aside .rift-rune-page-picker button:enabled:hover { background: rgb(255 255 255 / 0.08); color: #e9ecf1; }
+.rift-screen.rift-screen .build-detail-aside .rift-rune-page-picker button:disabled { color: rgb(255 255 255 / 0.32); }
+.rift-screen.rift-screen .build-detail-aside .rift-rune-page-picker > span { min-inline-size: 2.25rem; text-align: center; font-size: 0.8125rem; }
+
+/* 12-05 스켈레톤 */
+.tier-layout > .app:has(> .tier-panel),
+.app.build-screen {
+  scrollbar-gutter: stable;
+}
+
+/* 로딩 표와 결과 표에 같은 열 너비를 적용한다. */
+@media (min-width: 60rem) {
+  .tier-results-table { table-layout: fixed; }
+  .tier-results-table .rate { width: max(9%, 5rem); }
+  .tier-results-table .counter-column { width: max(18%, 11rem); }
+  .tier-results-table .mayhem-matches { width: 16.5rem; }
+}
+
+.skeleton {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+  max-inline-size: 100%;
+  background-color: #2a3549;
+  background-image: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.07) 50%, transparent 65%);
+  background-size: 250% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+.skeleton-bar {
+  block-size: 0.625rem;
+  border-radius: 0.1875rem;
+}
+
+.skeleton-circle { border-radius: 50%; }
+.skeleton-block { border-radius: 0.3125rem; }
+
+@keyframes skeleton-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+    background-image: none;
+  }
+}
+
+.skeleton-table { pointer-events: none; }
+.skeleton-table thead th { block-size: calc(1.5rem + 1lh + 0.0625rem); }
+.skeleton-table .portrait-wrap > .skeleton { display: block; }
+.build-lane-share { display: inline-block; inline-size: 4ch; text-align: center; } /* 12-05 로딩 중·후 버튼 너비 고정 */
+.build-lane-share[data-empty] { opacity: 0.4; } /* 0%·데이터 없음 */
+
+.arena-champion-picker :is(select, .skeleton-champion-picker) { inline-size: 11rem; }
+.skeleton-champion-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  block-size: 2.5rem;
+  padding-inline: 0.875rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.augment-loading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+/* 12-05 이미지 스켈레톤: main.tsx가 load/error 때 data-img-ready를 붙인다 */
+img[src]:not([data-img-ready]) {
+  background-color: #2a3549;
+  background-image: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.07) 50%, transparent 65%);
+  background-size: 250% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  img[src]:not([data-img-ready]) { animation: none; background-image: none; }
+}
+
+/* 12-05 챔피언/증강 전환 상자: 글자 길이(챔피언/증강)에 따라 폭이 바뀌어 옆 상자가 밀리지 않게 */
+.list-kind-select { min-inline-size: 7rem; }
+
+
+/* 12-05 설정: 자동 룬 설정 스위치 */
+.settings-page { padding: 24px 28px; max-inline-size: 720px; }
+.settings-box { background: #192030; border: 1px solid #212937; border-radius: 8px; }
+.settings-group-title { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: #9facc6; }
+.settings-box + .settings-group-title { margin-block-start: 20px; }
+.settings-row { display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  padding: 14px 16px; }
+.settings-row + .settings-row { border-block-start: 1px solid #1d273a; }
+/* 위 줄과 한 세트인 하위 설정: 구분선 없이 붙인다 */
+.settings-row + .settings-row-sub { border-block-start: 0; padding-block-start: 0; }
+.settings-row-sub .settings-label { font-size: 13px; font-weight: 500; color: #9facc6; }
+.settings-text { display: flex; flex-direction: column; gap: 4px; min-inline-size: 0; }
+.settings-label { font-size: 14px; font-weight: 600; }
+.settings-desc { font-size: 13px; color: #9facc6; }
+.settings-switch { position: relative; flex: none; inline-size: 40px; block-size: 22px; padding: 0;
+  border: 1px solid #212937; border-radius: 999px; background: #2a3549; cursor: pointer;
+  transition: background-color var(--select-motion), border-color var(--select-motion); }
+.settings-switch[aria-checked='true'] { background: color-mix(in srgb, var(--surface), #00b0ff 65%);
+  border-color: color-mix(in srgb, var(--surface), #00b0ff 65%); }
+.settings-switch:focus-visible { outline: 2px solid #00b0ff; outline-offset: 2px; }
+.settings-switch-thumb { position: absolute; inset-block-start: 2px; inset-inline-start: 2px;
+  inline-size: 16px; block-size: 16px; border-radius: 50%; background: #fff;
+  transition: transform var(--select-motion); }
+.settings-switch[aria-checked='true'] .settings-switch-thumb { transform: translateX(18px); }
+.settings-flash-keys { flex: none; border-radius: 0.375rem; }
+.settings-flash-keys button {
+  inline-size: 2rem;
+  block-size: 1.75rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transition: background-color var(--select-motion), color var(--select-motion);
+}
+.settings-flash-keys button[aria-pressed='true']:focus-visible { outline-color: currentColor; }
+/* 초 설정: 점멸 키(D/F) 선택과 같은 높이·모서리 */
+.settings-delay { flex: none; align-items: stretch; border-radius: 0.375rem;
+  transition: opacity var(--select-motion); }
+.settings-delay button {
+  inline-size: 2rem;
+  block-size: 1.75rem;
+  font-size: 1rem;
+  line-height: 1;
+  transition: background-color var(--select-motion), color var(--select-motion), opacity var(--select-motion);
+}
+.settings-delay output { display: flex; align-items: center; justify-content: center; inline-size: 3rem;
+  border-inline: 0.0625rem solid var(--border); font-size: 0.8125rem; font-weight: 600;
+  font-variant-numeric: tabular-nums; }
+.settings-delay output + button { border-inline-start: 0; }
+.settings-delay button:enabled:active { background-color: #334057; }
+.settings-delay button:disabled { opacity: 0.35; cursor: default; }
+.settings-delay button:disabled:hover { background: transparent; color: var(--muted); }
+.settings-delay[data-off] { opacity: 0.45; }
+.settings-delay[data-off] button:disabled { opacity: 1; }
+
+/* 12-06 상세: 소환사 주문·시작 아이템을 좌우로 놓고 추천 아이템 빌드 위로 올린다 */
+.mayhem-build-leads { display: flex; flex-wrap: wrap; }
+.mayhem-build-leads > .build-section { flex: 0 1 auto; min-inline-size: 0; padding-inline-end: 1.5rem; }
+.mayhem-build-leads > .build-section + .build-section { border-block-start: 0; border-inline-start: 0; }
+.mayhem-build-leads .build-icons > li { display: flex; align-items: center; }
+.mayhem-build-leads + * { border-block-start: 0; }
+.mayhem-build-top.single { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 960px) {
+  .mayhem-build-top.single,
+  .mayhem-build-top.single.has-long-build { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 12-06 스킬 빌드 레벨 순서: 앱 표 규격(표 바탕·테두리·13px/600)으로 이어진 한 줄, 레벨 숫자 없음.
+   R은 선택색(#00b0ff)으로 채워 찍는 시점을 바로 보이게 한다 */
+.build-skill-head > .build-skill-order { flex-basis: 100%; }
+.build-skill-order {
+  display: flex; flex-wrap: nowrap; inline-size: max-content; max-inline-size: 100%; margin: 0; padding: 0; list-style: none;
+  border: 0.0625rem solid #2a3549; border-radius: 0.375rem; overflow: hidden; background: var(--surface);
+}
+.build-skill-order > li {
+  display: grid; place-items: center; inline-size: 2rem; block-size: 1.875rem;
+  border-inline-start: 0.0625rem solid #2a3549;
+  color: #e9ecf1; font-size: 0.8125rem; font-weight: 600; line-height: 1;
+}
+.build-skill-order > li:first-child { border-inline-start: 0; }
+.build-skill-order > li[data-skill='R'] { color: #fff; background: color-mix(in srgb, var(--surface), #00b0ff 45%); border-inline-start-color: color-mix(in srgb, var(--surface), #00b0ff 45%); }
+.build-skill-order > li[data-skill='R'] + li { border-inline-start-color: color-mix(in srgb, var(--surface), #00b0ff 45%); }
+/* 12-06 협곡 상세: 소환사 주문·시작 아이템·신발을 머리글 상자 안 아랫줄로 */
+.rift-first-view > .build-header-leads {
+  margin: 0; padding: 0.25rem 1rem;
+  border: 0.0625rem solid #212937; border-radius: 0.625rem; background: #192030;
+}
+.rift-first-view > .build-header-leads + * { border-block-start: 0; }
+.build-header-leads > .build-section { padding-block: 0.75rem; }
+.build-header-leads > .build-section:first-child { padding-inline-start: 0; }
+.build-header-leads > .build-section + .build-section { padding-inline-start: 1.5rem; }
+/* 12-06 머리글 아랫줄 다듬기: 칸을 내용 폭으로 줄이고 간격을 고르게, 제목은 표 머리처럼 작고 흐리게.
+   주문 2개·신발 4개로 고정이라 줄바꿈 없이 한 줄로 둔다 */
+.build-header-leads :is(.mayhem-lead-head, .mayhem-build-group) { display: block; }
+.build-header-leads > .build-section { flex: 0 0 auto; gap: 0.5rem; padding-block: 0.625rem 0.75rem; padding-inline: 1.25rem; }
+.build-header-leads > .build-section:first-child { padding-inline-start: 0; }
+.build-header-leads .mayhem-lead-head > h2 { font-size: 0.75rem; font-weight: 600; color: var(--muted); line-height: 1rem; }
+.build-header-leads .build-icons { flex-wrap: nowrap; gap: 0.375rem; }
+/* 주문 2·시작 아이템 최대 3·신발 4개 비율(2:3:4)로 줄 전체를 나눠 빈 곳 없이 고르게, 칸 위치는 챔피언이 바뀌어도 고정 */
+.rift-first-view > .build-header-leads { display: grid; grid-template-columns: 2fr 3fr 4fr; }
+.build-header-leads > .build-section { min-inline-size: 0; }
+
+/* 12-06 협곡 머리글 2줄: [주문 | 스킬 빌드] / [시작 아이템 | 신발 | 코어 아이템] */
+.rift-first-view > .build-header-leads.rift-header-build {
+  display: grid;
+  grid-template-columns: max-content max-content minmax(0, 1fr);
+}
+.rift-first-view > .rift-header-build > .build-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding-block: 0.625rem 0.75rem;
+  padding-inline: 1.25rem;
+  border: 0;
+}
+.rift-first-view > .rift-header-build > .build-section:nth-child(3) { padding-inline-start: 0; }
+.rift-first-view > .rift-header-build > .build-section:first-child { padding-inline-start: 0; }
+.rift-first-view > .rift-header-build > .mayhem-skill-build {
+  grid-column: 2 / -1;
+  border-inline-start: 0.0625rem solid var(--border);
+}
+.rift-first-view > .rift-header-build > .build-section:nth-child(n + 3) { border-block-start: 0; }
+.rift-first-view > .rift-header-build > .build-section:nth-child(n + 4) { border-inline-start: 0; }
+.rift-header-build .build-skill-head { gap: 0.5rem 1rem; }
+.rift-header-build .build-skill-head > h2 {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1rem;
+  color: var(--muted);
+}
+.rift-header-build .mayhem-lead-head > h2 { margin: 0; }
+.rift-header-build .build-icons { flex-wrap: nowrap; }
+.rift-header-build > .build-section:last-child .build-icons { flex-wrap: wrap; }
+
+/* 12-06 협곡 상세: 룬 칸 조금 좁게(5:4 → 3:2), 코어 아이템 줄에 자리 확보 */
+@media (min-width: 960px) {
+  .build-details-with-aside.rift-columns {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+
+/* 12-06 무채색 3단 팔레트: 바깥 #14171f < 패널 #1a1d23 < 안쪽 #1f232a, 테두리 #31343a, 글자 #ebecf0/#999ca3, 선택 #00f0e5 유지 */
+:root { --app-background: #0f141f; }
+.counter-tooltip, .build-rune-tooltip-panel { background: #1d273a; }
+
+.title-bar { border-bottom-color: #1d273a; }
+.app.rift-screen { background: var(--app-background); }
+
+.tier-sidebar button[aria-pressed='true'] img { filter: brightness(1.3); }
+
+.mayhem-build-top.single.rift-build-top {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  color: #e9ecf1;
+  font-size: 13px;
+}
+
+@media (min-width: 960px) {
+  .mayhem-build-top.single.rift-build-top {
+    grid-template-columns: minmax(0, 2fr) minmax(9rem, 1fr);
+  }
+}
+
+/* 박스 하나 안에서 좌우를 나눈다: 카드 테두리·배경 없이 가운데 세로선 하나 */
+.mayhem-build-top.single.rift-build-top { gap: 0; }
+
+.rift-build-top.single > .build-section {
+  align-content: start;
+  min-inline-size: 0;
+  gap: 0;
+  padding: 0.625rem;
+  border: 0;
+  background: none;
+}
+
+/* 제목 위·왼쪽 여백을 줄인다 */
+.rift-build-top.single > .build-section { padding-block-start: 0.25rem; }
+
+/* 두 카드 아이콘은 위 머리글(시작 아이템·신발)과 같은 37px */
+.rift-build-top .build-asset,
+.rift-core-pick .build-asset { inline-size: 37px; block-size: 37px; }
+.rift-build-top.single > .build-section + .build-section { border-block-start: 1px solid #2a3549; }
+
+@media (min-width: 960px) {
+  .rift-build-top.single > .build-section:first-child { padding-inline-end: 1rem; }
+  .rift-build-top.single > .build-section + .build-section {
+    padding-inline-start: 1rem;
+    border-block-start: 0;
+    border-inline-start: 1px solid #2a3549;
+  }
+}
+
+.rift-build-top .rift-build-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-block-size: 1.75rem;
+  padding-block-end: 0.5rem;
+  border-block-end: 1px solid #2a3549;
+}
+
+.rift-build-top .rift-build-card-head h2 {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25rem;
+  color: #e9ecf1;
+}
+
+.rift-build-top .mayhem-item-section > * {
+  --mayhem-stat-columns: 3.5rem 3.5rem 3.25rem;
+  --mayhem-stat-gap: 0.5rem;
+}
+
+.rift-build-top .mayhem-stat-head { justify-items: center; margin-inline-start: auto; }
+.rift-build-top .build-separator { stroke: #4a5670; }
+.rift-build-top .mayhem-value-stats { color: #e9ecf1; font-size: 12px; font-weight: 400; }
+.rift-build-top .mayhem-value-stats > span:nth-child(3) { color: #9facc6; }
+.rift-build-top .build-section > .build-muted { padding-block-start: 0.5rem; }
+
+/* 두 카드 모두 6줄 고정: 줄 높이를 3.25rem(구분선 포함)으로 같게 해 줄·구분선·아래 여백이 가로로 맞는다 */
+.rift-build-top :is(.mayhem-item-build, .rift-core-pick-row) {
+  box-sizing: border-box;
+  block-size: 3.25rem;
+  min-block-size: 0;
+  padding-block: 0;
+  border-color: #2a3549;
+}
+
+.rift-core-pick-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rift-core-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-block: 0.375rem;
+}
+
+.rift-core-pick-row + .rift-core-pick-row { border-block-start: 1px solid #2a3549; }
+
+/* 박스가 남는 높이를 채우면 줄들이 그 높이를 똑같이 나눠 가져, 마지막 줄 아래 붕 뜨는 빈 영역이 없고
+   아이콘은 줄 사이 가운데에 놓인다(선 추가·카드 확장 없음, 최소 줄 높이 3.25rem) */
+.rift-screen .rift-first-view > .rift-build-box { display: flex; flex-direction: column; }
+.rift-build-box > .mayhem-build-top.single.rift-build-top { flex: 1 1 auto; padding-block-end: 0; }
+.rift-build-top.single > .build-section { display: flex; flex-direction: column; padding-block-end: 0; }
+.rift-build-top .mayhem-item-builds,
+.rift-build-top .rift-core-pick-list { flex: 1 1 auto; display: grid; grid-template-rows: repeat(6, minmax(3.25rem, 1fr)); }
+.rift-build-top :is(.mayhem-item-build, .rift-core-pick-row) { block-size: auto; min-block-size: 3.25rem; }
+
+.rift-core-pick .build-asset {
+  inline-size: 37px;
+  block-size: 37px;
+  border-color: #212937;
+  border-radius: 0.5rem;
+}
+
+.rift-core-pick-stats {
+  display: grid;
+  grid-template-columns: var(--mayhem-stat-columns);
+  column-gap: var(--mayhem-stat-gap);
+  align-items: center;
+  justify-items: center;
+  margin-inline-start: auto;
+  color: #e9ecf1;
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  line-height: 1rem;
+  white-space: nowrap;
+}
+
+/* 승률·픽률 제목은 카드 머리글 오른쪽에 두고(왼쪽 카드와 같은 방식) 줄에는 값만 둔다 */
+.rift-core-pick > * { --mayhem-stat-columns: 3.5rem 3.5rem; --mayhem-stat-gap: 0.5rem; }
+.rift-core-pick .mayhem-stat-head { margin-inline-start: auto; justify-items: center; font-size: 12px; font-weight: 600; }
+
+/* 협곡 머리글의 주문 칸은 아이콘 2개 폭으로 고정하고 시작 아이템은 앞 두 열을 쓴다. */
+.rift-first-view > .build-header-leads.rift-header-build {
+  --header-icon-size: 37px;
+  --header-icon-gap: 0.25rem;
+  grid-template-columns: minmax(calc(2 * var(--header-icon-size) + var(--header-icon-gap)), max-content) max-content minmax(0, 1fr);
+  min-inline-size: 0;
+  overflow-x: auto;
+  row-gap: 0.5rem;
+  column-gap: 1.78125rem;
+}
+
+.rift-first-view > .rift-header-build > .build-section {
+  gap: 0.625rem;
+  padding-inline: 0;
+}
+
+.rift-first-view > .rift-header-build > .build-section:first-child { padding-inline-end: 0; }
+.rift-first-view > .rift-header-build > .build-section:nth-child(-n + 2) { padding-block-end: 0.25rem; }
+.rift-first-view > .rift-header-build > .build-section:nth-child(3) { grid-column: 1; }
+.rift-first-view > .rift-header-build > .build-section:nth-child(4) { grid-column: 2; }
+.rift-first-view > .rift-header-build > .build-section:nth-child(5) { grid-column: 3; }
+.rift-first-view > .rift-header-build > .build-section:last-child {
+  min-inline-size: max-content;
+  padding-inline-end: 0;
+}
+
+.rift-first-view > .rift-header-build > .mayhem-skill-build {
+  padding-inline: 0;
+  border-inline-start: 0;
+}
+
+.rift-first-view > .rift-header-build > .build-section:nth-child(n + 4) { border-inline-start: 0; }
+
+/* 아레나: 주문·시작 아이템 없이 스킬 빌드 한 줄 + 신발 | 코어 아이템 */
+.rift-first-view > .rift-header-build.rift-header-no-leads { grid-template-columns: max-content minmax(0, 1fr); }
+.rift-first-view > .rift-header-no-leads > .mayhem-skill-build { grid-column: 1 / -1; }
+.rift-first-view > .rift-header-no-leads > .build-section:nth-child(2) { grid-column: 1; }
+.rift-first-view > .rift-header-no-leads > .build-section:nth-child(3) { grid-column: 2; }
+.rift-first-view > .rift-header-no-leads > .build-section:nth-child(n + 2) { border-block-start: 0; }
+
+.rift-header-build .mayhem-build-groups { padding-block-start: 0; }
+.rift-header-build .build-icons,
+.rift-header-build > .build-section:last-child .build-icons {
+  flex-wrap: nowrap;
+  gap: var(--header-icon-gap);
+}
+
+.rift-header-build .build-icons > li { display: flex; }
+.rift-header-build .build-icons .build-asset {
+  inline-size: var(--header-icon-size);
+  block-size: var(--header-icon-size);
+}
+
+.rift-header-build .build-skill-head {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.625rem 0.75rem;
+}
+
+.rift-header-build .mayhem-lead-head > h2,
+.rift-header-build .mayhem-skill-build .build-skill-head > h2 {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1rem;
+  color: var(--muted);
+}
+
+/* 소환사 주문 제목 줄 높이를 스킬 빌드 머리(배지 20px)와 맞춰 제목·아이콘 시작선을 같게 한다 */
+.rift-header-build > .build-section:first-child .mayhem-lead-head > h2 { line-height: 1.25rem; }
+
+.rift-header-build .build-skill-badge {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  color: #e9ecf1;
+}
+
+.rift-header-build .build-skill-head > .build-skill-order { grid-column: 1 / -1; }
+.rift-header-build .build-skill-order > li { min-inline-size: 0; }
+.rift-header-build .build-skill-order > li[data-skill='R'] { color: #fff; }
+
+.rift-header-build .mayhem-skill-build .mayhem-lead-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-block-size: 1.25rem;
+}
+
+.rift-header-build .mayhem-skill-build .mayhem-lead-head::after {
+  content: '';
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  border-radius: 0.3125rem;
+  background: #1d273a;
+  box-shadow: 2.5rem 0 #1d273a, 5rem 0 #1d273a;
+}
+
+
+.mayhem-build-top.single.rift-build-top:not(:has(> .rift-core-pick)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.rift-screen .rift-mode-columns:not(.build-details-with-aside) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (width < 960px) {
+  .rift-screen .rift-mode-columns { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 모드 상세: 맞대결 상자가 없어 한 화면에 맞춘다. */
+.app.rift-screen:has(.rift-mode-columns) { overflow: hidden; scrollbar-gutter: auto; padding-block-end: 1.25rem; }
+.rift-screen .rift-mode-columns {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.rift-screen .rift-mode-columns > .build-detail-main > .rift-first-view { flex: 1 1 0; min-height: 0; }
+.rift-screen .rift-mode-columns .rift-first-view > .rift-build-box { flex: 1 1 0; min-height: 0; }
+.rift-screen .rift-mode-columns .rift-build-box > .mayhem-build-top.single.rift-build-top { min-height: 0; }
+.rift-screen .rift-mode-columns .rift-build-top .mayhem-item-builds { min-height: 0; grid-template-rows: repeat(6, minmax(0, 1fr)); }
+.rift-screen .rift-mode-columns .rift-build-top .mayhem-item-build { min-block-size: 0; }
+
+.rift-screen .rift-columns > .rift-build-aside {
+  min-inline-size: 0;
+  contain: none;
+  overflow: visible;
+}
+
+.rift-mode-sidebar { color: #e9ecf1; }
+.rift-mode-sidebar > .build-section { min-inline-size: 0; }
+.rift-mode-sidebar > .build-section + .build-section { border-block-start: 1px solid #212937; }
+.rift-mode-sidebar small { display: block; margin-block-start: 0.25rem; color: #9facc6; }
+
+/* 아레나·아수라장: 같은 바깥 여백을 두고 증강 목록만 필터 아래에서 스크롤한다. */
+.app.rift-screen:has(.rift-mode-columns > .rift-build-aside > .mayhem-augment-column) {
+  overflow: clip;
+  padding: clamp(0.75rem, 2.5vw, 1.5rem);
+}
+
+.rift-mode-columns:has(> .rift-build-aside > .mayhem-augment-column) {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+@media (min-width: 960px) {
+  .rift-screen .rift-mode-columns:has(> .rift-build-aside > .mayhem-augment-column) {
+    grid-template-columns: minmax(0, 8fr) minmax(0, 5fr);
+  }
+}
+
+@media (width < 960px) {
+  .rift-mode-columns:has(> .rift-build-aside > .mayhem-augment-column) {
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+
+.rift-screen .rift-mode-columns:has(> .rift-build-aside > .mayhem-augment-column) > .build-detail-main,
+.rift-screen .rift-mode-columns > .rift-build-aside:has(> .mayhem-augment-column) {
+  overflow: auto;
+}
+
+.rift-mode-columns > .rift-build-aside:has(> .mayhem-augment-column),
+.rift-mode-columns .mayhem-augment-column,
+.rift-mode-columns .mayhem-augment-column > .build-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.rift-mode-columns .mayhem-augment-column,
+.rift-mode-columns .mayhem-augment-column > .build-section,
+.rift-mode-columns .mayhem-augment-column .mayhem-augment-panel {
+  flex: 1 1 0;
+  min-block-size: 0;
+}
+
+.rift-mode-columns .mayhem-augment-column > .build-section { min-block-size: 9rem; }
+.rift-mode-columns .mayhem-augment-column .augment-filters { flex-shrink: 0; }
+.rift-mode-columns .mayhem-augment-column .mayhem-augment-panel { max-block-size: none; }
+
+/* 아수라장: 칸이 좁아져 통계가 줄바꿈되어도 추천 빌드 행이 겹치지 않게 한다. */
+.rift-screen .rift-mode-columns:has(> .rift-build-aside > .mayhem-augment-column)
+  > .build-detail-main > .rift-first-view:has(> .rift-header-build),
+.rift-screen .rift-mode-columns:has(> .rift-build-aside > .mayhem-augment-column)
+  .rift-first-view > .rift-header-build + .rift-build-box {
+  flex: 1 0 auto;
+}
+
+.rift-mode-columns:has(> .rift-build-aside > .mayhem-augment-column)
+  .rift-first-view > .rift-header-build + .rift-build-box {
+  border-block-start: 1px solid var(--border);
+}
+
+.rift-screen .rift-mode-columns:has(> .rift-build-aside > .mayhem-augment-column)
+  .rift-build-top :is(.mayhem-item-builds, .rift-core-pick-list) {
+  grid-template-rows: repeat(6, minmax(min-content, 1fr));
+}
+
+/* 아레나: 스크롤바를 오른쪽으로 민 음수 여백 때문에 바깥 칸에 생기는 가로 스크롤바를 막는다 */
+.rift-screen .rift-mode-columns > .build-detail-main:has(.arena-rift-build-box),
+.rift-screen .rift-mode-columns > .rift-build-aside:has(.arena-detail-augment-scroll),
+.rift-screen .rift-mode-columns > .rift-build-aside:has(.arena-detail-augment-scroll) .mayhem-augment-column,
+.rift-screen .rift-mode-columns > .rift-build-aside:has(.arena-detail-augment-scroll) .mayhem-augment-column > .build-section,
+.rift-screen .rift-mode-columns > .rift-build-aside .mayhem-augment-groups.arena-detail-augment-scroll {
+  overflow-x: hidden !important;
+}
+
+/* 아레나: Rift 빌드 상자 안에서 기존 정보 구성을 유지한다. */
+.rift-screen .rift-mode-columns .rift-first-view > .arena-rift-build-box {
+  min-block-size: 12rem;
+  overflow: auto;
+  overflow-x: hidden;
+}
+
+.rift-mode-columns .arena-rift-build-box > * { flex-shrink: 0; }
+.rift-mode-columns .arena-rift-build-box > .build-section:not(:first-child) { border-block-start: 1px solid var(--border); }
+/* 프리즘 목록은 협곡 4코어 칸과 같은 줄 높이로 왼쪽 6줄에 맞추고, 넘치면 안에서 스크롤 */
+.arena-rift-build-box .rift-core-pick-list { flex: 1 1 0; block-size: 0; min-block-size: 0; overflow-y: auto; margin-inline-end: -0.875rem; padding-inline-end: 0.875rem; }
+.arena-rift-build-box .rift-core-pick-row { min-inline-size: 0; }
+/* 프리즘은 픽률 한 열만 */
+.arena-rift-build-box .arena-prism-section > * { --mayhem-stat-columns: 4.5rem; }
+/* 스크롤바(0.625rem)가 값 열을 밀어내므로 머리글도 같은 폭만큼 밀어 숫자와 가운데를 맞춘다 */
+.arena-rift-build-box .arena-prism-section .rift-core-pick-list {
+  scrollbar-gutter: stable;
+  margin-inline-end: -1.25rem;
+  padding-inline-end: 1.25rem;
+  overflow-x: hidden;
+}
+.arena-rift-build-box .arena-prism-section .mayhem-stat-head { margin-inline-end: 0.625rem; }
+/* 빌드 영역의 빈 공간을 줄여 프리즘 칸을 넓힌다 */
+@media (min-width: 960px) {
+  .arena-rift-build-box .mayhem-build-top.single.rift-build-top { grid-template-columns: minmax(0, 9fr) minmax(0, 5fr); }
+}
+.arena-rift-build-box .arena-prism-name { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.rift-mode-columns .build-header:has(> .arena-header-mates) { flex-wrap: wrap; }
+.rift-mode-columns .arena-header-mates > ul { flex-wrap: wrap; justify-content: flex-end; }
+
+.detail-skeleton-box,
+.rift-screen .rift-first-view > .rift-build-box.detail-skeleton-box,
+.build-detail-aside > .mayhem-augment-column .mayhem-augment-panel.detail-skeleton-box {
+  background: #192030;
+  border: 0.0625rem solid #212937;
+  border-radius: 0.625rem;
+}
+.detail-skeleton-box { animation: detail-skeleton-pulse 1.6s ease-in-out infinite; }
+.detail-skeleton-box[data-step="1"] { animation-delay: 0.15s; }
+.detail-skeleton-box[data-step="2"] { animation-delay: 0.3s; }
+.detail-skeleton-box[data-step="3"] { animation-delay: 0.45s; }
+
+@keyframes detail-skeleton-pulse {
+  50% { background-color: #263049; border-color: #2e3a52; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detail-skeleton-box { animation: none; }
+}
+
+.build-lanes-placeholder { inline-size: min(16rem, 100%); block-size: 2.375rem; }
+.arena-mates-placeholder { inline-size: min(16.875rem, 100%); block-size: 4.25rem; }
+.rift-header-build.detail-skeleton-box { min-block-size: 11rem; }
+.rift-header-no-leads.detail-skeleton-box { min-block-size: 10.5rem; }
+.rift-screen .rift-first-view > .rift-build-box.detail-skeleton-box { min-block-size: 21.5rem; }
+.rift-screen .rift-mode-columns .rift-first-view > .rift-build-box.detail-skeleton-box { min-block-size: 12rem; }
+.rift-runes-placeholder { flex: 1 1 0; }
+.rift-build-aside > .rift-runes-placeholder { min-block-size: 14rem; }
+.rift-teammates-placeholder { min-block-size: 5rem; }
+.rift-matchups-box.detail-skeleton-box { min-block-size: 6.25rem; }
+.rift-matchup-placeholder { min-block-size: 2.875rem; margin: 0.25rem 0.75rem 0.75rem; }
+.build-detail-aside > .mayhem-augment-column .mayhem-augment-panel.detail-skeleton-box {
+  min-block-size: 4rem;
+  margin: 0;
+}
+
+@media (max-width: 42rem) {
+  .rift-matchups-box.detail-skeleton-box { min-block-size: 18.75rem; }
+}
