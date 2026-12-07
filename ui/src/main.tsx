@@ -1,8 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { App } from './App';
 import { mockTierApi } from './api/mockTierApi';
 import { tauriTierApi } from './api/tauriTierApi';
+import { SkillOverlay } from './SkillOverlay';
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 import './styles.css';
 
@@ -34,13 +36,15 @@ const root = document.getElementById('root');
 
 if (root) {
   const useTauri = '__TAURI_INTERNALS__' in window;
+  const showOverlay = useTauri && getCurrentWindow().label === 'skill-overlay';
+  if (showOverlay) document.documentElement.classList.add('skill-overlay-window');
 
   createRoot(root).render(
     <StrictMode>
-      <App
+      {showOverlay ? <SkillOverlay /> : <App
         api={useTauri ? tauriTierApi : mockTierApi}
         sourceLabel={useTauri ? undefined : '예시 데이터'}
-      />
+      />}
     </StrictMode>,
   );
 }

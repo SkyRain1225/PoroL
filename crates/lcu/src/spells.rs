@@ -76,10 +76,11 @@ struct Target {
 
 #[async_trait]
 impl ApplyTarget for Target {
+    const SKIP_SUPERSEDED: bool = true;
     type Value = ();
     type Error = SpellError;
 
-    async fn apply(&self, _: &(dyn Fn() -> bool + Sync)) -> Result<(), SpellError> {
+    async fn apply(&self, is_current: &(dyn Fn() -> bool + Sync)) -> Result<(), SpellError> {
         let client = LcuClient::new(self.credentials.clone())?;
         if client.phase().await? != "ChampSelect" {
             return Err(SpellError::Unavailable);
@@ -89,6 +90,9 @@ impl ApplyTarget for Target {
             return Err(SpellError::Unavailable);
         };
         if let Some([first, second]) = spell_update(current, self.recommended, self.flash_key) {
+            if !is_current() {
+                return Ok(());
+            }
             client
                 .write(
                     Method::PATCH,
@@ -105,8 +109,8 @@ impl ApplyTarget for Target {
 pub struct SpellApplier(ApplyQueue<Target>);
 
 impl SpellApplier {
-    pub fn cancel(&self) {
-        self.0.cancel();
+    pub fn cancel(&self, seq: u64) {
+        self.0.cancel_through(seq);
     }
 
     pub async fn submit(

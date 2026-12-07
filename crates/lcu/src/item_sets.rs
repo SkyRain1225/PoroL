@@ -1,5 +1,6 @@
 use std::{
     fs,
+    future::Future,
     io::ErrorKind,
     path::Path,
     sync::{Arc, Mutex, PoisonError},
@@ -10,7 +11,6 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 const FILE_NAME: &str = "!porol-0.json";
-const RIFT_MAP_ID: u32 = 11;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub enum ItemSetError {
@@ -19,7 +19,7 @@ pub enum ItemSetError {
     InvalidResponse,
 }
 
-fn item_set_json(champion_id: ChampionId, set: &ItemSet) -> Value {
+fn item_set_json(champion_id: ChampionId, map_id: u32, set: &ItemSet) -> Value {
     let blocks: Vec<_> = set
         .blocks
         .iter()
@@ -45,7 +45,7 @@ fn item_set_json(champion_id: ChampionId, set: &ItemSet) -> Value {
         "priority": true,
         "sortrank": 0,
         "associatedChampions": [champion_id.0],
-        "associatedMaps": [RIFT_MAP_ID],
+        "associatedMaps": [map_id],
         "blocks": blocks,
     })
 }
@@ -98,7 +98,7 @@ struct Requests {
 
 impl Requests {
     fn begin(&mut self, seq: u64) -> Option<Arc<()>> {
-        if seq < self.max_seq {
+        if seq <= self.max_seq {
             return None;
         }
 
@@ -129,8 +129,12 @@ impl Requests {
 pub struct ItemSetApplier(Arc<Mutex<Requests>>);
 
 impl ItemSetApplier {
-    pub fn cancel(&self) {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).latest = None;
+    pub fn cancel(&self, seq: u64) {
+        let mut requests = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if seq > requests.max_seq {
+            requests.max_seq = seq;
+            requests.latest = None;
+        }
     }
 
     pub async fn submit(
@@ -138,6 +142,7 @@ impl ItemSetApplier {
         seq: u64,
         install_dir: &Path,
         champion_id: ChampionId,
+        map_id: impl Future<Output = Result<u32, ItemSetError>>,
         set: ItemSet,
     ) -> Result<(), ItemSetError> {
         if champion_id.0 == 0
@@ -164,10 +169,15 @@ impl ItemSetApplier {
             return Ok(());
         };
 
+        let map_id = map_id.await?;
+        if map_id == 0 {
+            return Err(ItemSetError::InvalidSet);
+        }
+
         let requests = self.0.clone();
         let install_dir = install_dir.to_owned();
         tokio::task::spawn_blocking(move || {
-            let contents = item_set_json(champion_id, &set).to_string();
+            let contents = item_set_json(champion_id, map_id, &set).to_string();
             // Hold the same lock through the write so submit and cancel cannot
             // invalidate this request between the check and the overwrite.
             requests
@@ -183,6 +193,7 @@ impl ItemSetApplier {
 #[cfg(test)]
 mod tests {
     use std::{
+        future::ready,
         path::PathBuf,
         sync::atomic::{AtomicUsize, Ordering},
     };
@@ -244,7 +255,13 @@ mod tests {
         fs::create_dir_all(install.recommended()).unwrap();
 
         ItemSetApplier::default()
-            .submit(1, &install.0, ChampionId(22), set("PoroL 애쉬"))
+            .submit(
+                1,
+                &install.0,
+                ChampionId(22),
+                ready(Ok(42)),
+                set("PoroL 애쉬"),
+            )
             .await
             .unwrap();
 
@@ -258,7 +275,7 @@ mod tests {
                 "priority": true,
                 "sortrank": 0,
                 "associatedChampions": [22],
-                "associatedMaps": [11],
+                "associatedMaps": [42],
                 "blocks": [{
                     "type": "시작 아이템",
                     "items": [{"id": "2003", "count": 2}],
@@ -279,16 +296,25 @@ mod tests {
 
         let applier = ItemSetApplier::default();
         applier
-            .submit(1, &install.0, ChampionId(266), set("PoroL first set"))
+            .submit(
+                1,
+                &install.0,
+                ChampionId(266),
+                ready(Ok(11)),
+                set("PoroL first set"),
+            )
             .await
             .unwrap();
         applier
-            .submit(2, &install.0, ChampionId(22), set("PoroL"))
+            .submit(2, &install.0, ChampionId(22), ready(Ok(11)), set("PoroL"))
             .await
             .unwrap();
-        applier.cancel();
+        applier.cancel(3);
 
-        assert_eq!(install.read(), item_set_json(ChampionId(22), &set("PoroL")));
+        assert_eq!(
+            install.read(),
+            item_set_json(ChampionId(22), 11, &set("PoroL"))
+        );
         assert_eq!(fs::read(other).unwrap(), br#"{"title":"OP.GG"}"#);
         assert_eq!(fs::read_dir(install.recommended()).unwrap().count(), 2);
     }
@@ -298,9 +324,11 @@ mod tests {
         let install = TempInstall::new();
         let applier = ItemSetApplier::default();
 
-        for path in [install.0.join("missing"), install.0.clone()] {
+        for (seq, path) in [(1, install.0.join("missing")), (2, install.0.clone())] {
             assert_eq!(
-                applier.submit(1, &path, ChampionId(22), set("PoroL")).await,
+                applier
+                    .submit(seq, &path, ChampionId(22), ready(Ok(11)), set("PoroL"))
+                    .await,
                 Err(ItemSetError::Unavailable)
             );
         }
@@ -309,7 +337,7 @@ mod tests {
         fs::create_dir(&config).unwrap();
         assert_eq!(
             applier
-                .submit(1, &install.0, ChampionId(22), set("PoroL"))
+                .submit(3, &install.0, ChampionId(22), ready(Ok(11)), set("PoroL"))
                 .await,
             Err(ItemSetError::Unavailable)
         );
@@ -343,12 +371,50 @@ mod tests {
         ] {
             assert_eq!(
                 applier
-                    .submit(1, &install.0, ChampionId(champion), item_set)
+                    .submit(1, &install.0, ChampionId(champion), ready(Ok(11)), item_set)
                     .await,
                 Err(ItemSetError::InvalidSet)
             );
         }
         assert_eq!(fs::read_dir(install.0.join("Config")).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_new_request_waiting_for_its_map_supersedes_an_older_request() {
+        let install = TempInstall::new();
+        fs::create_dir_all(install.recommended()).unwrap();
+        let applier = ItemSetApplier::default();
+
+        applier
+            .submit(
+                1,
+                &install.0,
+                ChampionId(22),
+                async {
+                    applier
+                        .submit(
+                            2,
+                            &install.0,
+                            ChampionId(22),
+                            async {
+                                assert!(applier.0.lock().unwrap().begin(1).is_none());
+                                Ok(42)
+                            },
+                            set("PoroL new"),
+                        )
+                        .await
+                        .unwrap();
+                    Ok(11)
+                },
+                set("PoroL old"),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            install.read(),
+            item_set_json(ChampionId(22), 42, &set("PoroL new"))
+        );
     }
 
     #[test]
@@ -374,9 +440,12 @@ mod tests {
             requests.write_if_current(&old, &install.0, b"old").unwrap();
             requests.begin(4).unwrap()
         };
-        applier.cancel();
+        applier.cancel(3);
+        assert!(applier.0.lock().unwrap().latest.is_some());
+        applier.cancel(6);
         let mut requests = applier.0.lock().unwrap();
-        assert!(requests.begin(3).is_none());
+        assert!(requests.begin(5).is_none());
+        assert!(requests.begin(6).is_none());
         requests
             .write_if_current(&cancelled, &install.0, b"cancelled")
             .unwrap();
@@ -384,5 +453,6 @@ mod tests {
             fs::read(install.recommended().join(FILE_NAME)).unwrap(),
             b"latest"
         );
+        assert!(requests.begin(7).is_some());
     }
 }

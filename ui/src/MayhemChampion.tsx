@@ -1,12 +1,14 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ArenaTierBadge, AugmentEmpty, AugmentTierBadge, ChampionAugmentState, useAugmentFilter } from './Arena';
 import { tierCacheKey, useCachedTierQuery } from './api/tierCache';
 import { MayhemAugment, mayhemAugmentRarity } from './Mayhem';
-import { useGameData } from './itemTooltip';
-import type { MayhemChampionRow, TierApi } from './api/tierApi';
+import { catalogSpellIds, useGameData } from './itemTooltip';
+import type { MayhemChampionRow, Skill, TierApi } from './api/tierApi';
 import { ChampionDetailScreen } from './ChampionDetailScreen';
-import { BuildSections, RiftHeaderBuild } from './BuildSections';
+import { BuildSections, displayedSkillOrder, RiftHeaderBuild } from './BuildSections';
 import { DetailBuildSkeleton, DetailSkeletonBox } from './Skeleton';
+import { modeItemSet, useItemSetApplication, type ItemSetApplication } from './itemSet';
+import { SpellApplication, type SpellApplyOptions } from './spellApply';
 
 const augmentTierLabels = ['OP', 'S', 'A', 'B', 'C', 'D', '기타'];
 
@@ -40,15 +42,27 @@ function AugmentGroups({ api, championKey, patch }: { api: TierApi; championKey:
   </ChampionAugmentState>;
 }
 
-export function MayhemChampion({ api, selection, onBack }: {
+export function MayhemChampion({ api, selection, onBack, spellApply, itemApply, onSkillOrder }: {
   api: TierApi;
   selection: MayhemChampionRow;
   onBack: () => void;
+  spellApply?: SpellApplyOptions;
+  itemApply?: ItemSetApplication;
+  onSkillOrder?: (order: Skill[]) => void;
 }) {
   const gameData = useGameData(api).result?.data;
   const { championId, key, name, tier, patch } = selection;
   const load = useCallback(() => api.mayhemChampionBuild(key, patch), [api, key, patch]);
   const { data, loading, failed, retry } = useCachedTierQuery(tierCacheKey(api, 'opgg', 'mayhem', 'build', key, patch), load);
+
+  const skillOrder = data?.champion.championId === championId ? displayedSkillOrder(data) : undefined;
+  useEffect(() => {
+    if (skillOrder) onSkillOrder?.(skillOrder);
+  }, [skillOrder, onSkillOrder]);
+
+  const itemSet = useMemo(() => itemApply && data?.champion.championId === championId
+    ? modeItemSet(data, data.champion.name, true) : undefined, [itemApply, data, championId]);
+  useItemSetApplication(championId, itemSet, itemApply);
 
   return (
     <ChampionDetailScreen
@@ -70,6 +84,8 @@ export function MayhemChampion({ api, selection, onBack }: {
       }
     >
       {data ? <>
+        {spellApply && data.champion.championId === championId &&
+          <SpellApplication championId={championId} spellIds={catalogSpellIds(data.spells[0]?.assets, gameData?.spells)} options={spellApply} />}
         <RiftHeaderBuild data={data} gameData={gameData} />
         <div className="rift-build-box">
           <BuildSections data={data} gameData={gameData} leads={false} hideEmptyCorePicks />

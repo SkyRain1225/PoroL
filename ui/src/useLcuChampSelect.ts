@@ -1,31 +1,50 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { Lane } from './api/tierApi';
 
 export interface LcuPick {
+  revision: number;
   mode: 'rift' | 'aram' | 'mayhem' | 'arena';
   championId: number;
   lane: Exclude<Lane, 'aram'> | null;
 }
 
+export interface LcuBench {
+  mode: 'aram' | 'mayhem';
+  champions: { championId: number; isPriority: boolean }[];
+}
+
 export function useLcuChampSelect(onPick: (pick: LcuPick) => void, onEnd: () => void) {
+  const [selecting, setSelecting] = useState(false);
+  const [bench, setBench] = useState<LcuBench | null>(null);
   useEffect(() => {
     if (!('__TAURI_INTERNALS__' in window)) return;
     let active = true;
     let previous: LcuPick | undefined;
     const listeners: UnlistenFn[] = [];
     async function subscribe() {
+      const startListener = await listen('lcu-champ-select-start', () => {
+        if (active) setSelecting(true);
+      });
+      if (!active) return startListener();
+      listeners.push(startListener);
       const pickListener = await listen<LcuPick>('lcu-champ-select', ({ payload }) => {
-        if (!active || (previous?.mode === payload.mode && previous.championId === payload.championId
-          && previous.lane === payload.lane)) return;
+        if (!active || previous?.revision === payload.revision) return;
         previous = payload;
         onPick(payload);
       });
       if (!active) return pickListener();
       listeners.push(pickListener);
+      const benchListener = await listen<LcuBench | null>('lcu-bench', ({ payload }) => {
+        if (active) setBench(payload);
+      });
+      if (!active) return benchListener();
+      listeners.push(benchListener);
       const endListener = await listen('lcu-champ-select-end', () => {
         if (!active) return;
         previous = undefined;
+        setSelecting(false);
+        setBench(null);
         onEnd();
       });
       if (!active) return endListener();
@@ -38,4 +57,5 @@ export function useLcuChampSelect(onPick: (pick: LcuPick) => void, onEnd: () => 
       for (const unlisten of listeners) unlisten();
     };
   }, [onPick, onEnd]);
+  return { selecting, bench };
 }

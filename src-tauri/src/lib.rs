@@ -1,10 +1,11 @@
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod autolaunch;
 mod game_data;
 mod lcu_watch;
 mod lol_install;
 mod portrait;
+mod skill_overlay;
 
 use std::{sync::Mutex, time::Duration};
 
@@ -31,6 +32,16 @@ type AutoAcceptSettings = tokio::sync::watch::Sender<lcu::ready_check::AutoAccep
 #[tauri::command]
 fn set_auto_accept(enabled: bool, delay_secs: i64, state: State<'_, AutoAcceptSettings>) {
     state.send_replace(lcu::ready_check::AutoAccept::new(enabled, delay_secs));
+}
+
+#[tauri::command]
+async fn bench_swap(champion_id: i32, install: State<'_, LolInstall>) -> Result<(), &'static str> {
+    let credentials = lcu::read_lockfile(&install.folder().join("lockfile"))
+        .map_err(|_| "챔피언 선택 정보를 확인할 수 없습니다.")?
+        .ok_or("챔피언 선택 정보를 확인할 수 없습니다.")?;
+    lcu::LcuClient::swap_bench(credentials, champion_id)
+        .await
+        .map_err(|_| "챔피언을 교체하지 못했습니다.")
 }
 
 #[tauri::command]
@@ -67,12 +78,35 @@ async fn apply_rune_page(
 async fn apply_item_set(
     seq: u64,
     champion_id: ChampionId,
+    mode: lcu::GameKind,
     item_set: ItemSet,
     state: State<'_, ItemSetApplier>,
     install: State<'_, LolInstall>,
 ) -> Result<(), ItemSetError> {
     let folder = install.folder();
-    state.submit(seq, &folder, champion_id, item_set).await
+    let map_id = async {
+        let unavailable = |_| ItemSetError::Unavailable;
+        let credentials = lcu::read_lockfile(&folder.join("lockfile"))
+            .map_err(unavailable)?
+            .ok_or(ItemSetError::Unavailable)?;
+        let client = lcu::LcuClient::new(credentials).map_err(unavailable)?;
+        if client.phase().await.map_err(unavailable)? != "ChampSelect" {
+            return Err(ItemSetError::Unavailable);
+        }
+        let game = client.gameflow().await.map_err(unavailable)?;
+        let (_, _, map_id) = game.queue_info();
+        if game.kind() != Some(mode) || map_id <= 0 {
+            return Err(ItemSetError::Unavailable);
+        }
+        let pick = client.pick(mode).await.map_err(unavailable)?;
+        if !pick.is_some_and(|pick| pick.champion_id == champion_id.0) {
+            return Err(ItemSetError::Unavailable);
+        }
+        Ok(map_id as u32)
+    };
+    state
+        .submit(seq, &folder, champion_id, map_id, item_set)
+        .await
 }
 
 #[tauri::command]
@@ -97,13 +131,13 @@ fn cancel_rune_apply(runes: State<'_, RuneApplier>) {
 }
 
 #[tauri::command]
-fn cancel_item_set_apply(items: State<'_, ItemSetApplier>) {
-    items.cancel();
+fn cancel_item_set_apply(seq: u64, items: State<'_, ItemSetApplier>) {
+    items.cancel(seq);
 }
 
 #[tauri::command]
-fn cancel_spell_apply(spells: State<'_, SpellApplier>) {
-    spells.cancel();
+fn cancel_spell_apply(seq: u64, spells: State<'_, SpellApplier>) {
+    spells.cancel(seq);
 }
 
 /// 서버 피드에서 찾은 업데이트. `update_install`이 쓰도록 보관한다.
@@ -558,6 +592,7 @@ pub fn run() -> tauri::Result<()> {
         .manage(PendingUpdate::default())
         .manage(InstallGuard(tokio::sync::Semaphore::new(1)))
         .manage(lcu_watch::GamePhase::default())
+        .manage(skill_overlay::Overlay::default())
         .manage(AutoAcceptSettings::default())
         .manage(RuneApplier::default())
         .manage(ItemSetApplier::default())
@@ -620,6 +655,10 @@ pub fn run() -> tauri::Result<()> {
                 autolaunch::open(app.handle());
             }
             app.manage(LolInstall::new());
+            #[cfg(windows)]
+            if skill_overlay::start(app.handle()).is_err() {
+                eprintln!("Skill overlay window is unavailable");
+            }
             lcu_watch::start(app.handle().clone());
             if let Ok(root) = app.path().app_cache_dir() {
                 if let Some(cache) = portrait::Cache::new(root.join("portraits")) {
@@ -637,6 +676,9 @@ pub fn run() -> tauri::Result<()> {
             app_version,
             autolaunch::set_auto_launch,
             set_auto_accept,
+            bench_swap,
+            skill_overlay::set_skill_overlay_enabled,
+            skill_overlay::set_skill_overlay_order,
             apply_rune_page,
             apply_item_set,
             apply_summoner_spells,

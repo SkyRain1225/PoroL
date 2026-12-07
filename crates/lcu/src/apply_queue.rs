@@ -106,6 +106,14 @@ impl<T: ApplyTarget> ApplyQueue<T> {
             .cancel();
     }
 
+    pub(crate) fn cancel_through(&self, seq: u64) {
+        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if seq > slot.max_seq {
+            slot.max_seq = seq;
+            slot.cancel();
+        }
+    }
+
     pub(crate) async fn submit(
         &self,
         seq: u64,
@@ -216,6 +224,20 @@ mod tests {
         assert!(slot.submit(3, late).is_none());
         assert_eq!(skipped.try_recv(), Ok(None));
         assert!(slot.submit(5, job("B").0).is_some());
+    }
+
+    #[tokio::test]
+    async fn sequenced_cancel_skips_late_requests_and_leaves_newer_requests_current() {
+        let queue = ApplyQueue::<Target<true>>::default();
+        queue.cancel_through(2);
+        assert_eq!(queue.submit(1, Target("old")).await.unwrap(), None);
+
+        let running = queue.0.lock().unwrap().submit(3, job("new").0);
+        assert!(running.is_some());
+        queue.cancel_through(2);
+        assert!(queue.0.lock().unwrap().is_current());
+        queue.cancel_through(4);
+        assert!(!queue.0.lock().unwrap().is_current());
     }
 
     #[test]

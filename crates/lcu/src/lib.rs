@@ -3,6 +3,7 @@
 mod apply_queue;
 mod credentials;
 pub mod item_sets;
+pub mod live_client;
 mod pick;
 pub mod ready_check;
 pub mod runes;
@@ -12,7 +13,9 @@ pub mod ws;
 pub use credentials::{
     LcuCredentials, LcuToken, parse_command_line, parse_lockfile, read_lockfile,
 };
-pub use pick::{ChampSelectPick, GameKind, GameflowSession, PickLane};
+pub use pick::{
+    BenchChampion, ChampSelectBench, ChampSelectPick, GameKind, GameflowSession, PickLane,
+};
 
 use async_trait::async_trait;
 use domain::ChampSelectSession;
@@ -59,16 +62,24 @@ pub struct LcuClient {
 
 impl LcuClient {
     pub fn new(credentials: LcuCredentials) -> Result<Self> {
+        Self::connect(credentials, false)
+    }
+
+    fn connect(credentials: LcuCredentials, single_attempt: bool) -> Result<Self> {
         // Keep this TLS client private and bind requests to the fixed loopback URL.
-        let http = Client::builder()
+        let builder = Client::builder()
             .use_rustls_tls()
             .https_only(true)
             .no_proxy()
             .timeout(std::time::Duration::from_secs(3))
             .redirect(Policy::none())
-            .danger_accept_invalid_certs(true)
-            .build()
-            .map_err(|_| LcuError::ClientSetup)?;
+            .danger_accept_invalid_certs(true);
+        let builder = if single_attempt {
+            builder.retry(reqwest::retry::never())
+        } else {
+            builder
+        };
+        let http = builder.build().map_err(|_| LcuError::ClientSetup)?;
         let mut champ_select_request = http
             .get(format!(
                 "https://127.0.0.1:{}/lol-champ-select/v1/session",
@@ -147,14 +158,74 @@ impl LcuClient {
         decode(self.get("/lol-gameflow/v1/session").await?).await
     }
 
+    pub async fn hud_scale(&self) -> Result<f64> {
+        #[derive(serde::Deserialize)]
+        struct Settings {
+            #[serde(rename = "HUD")]
+            hud: Hud,
+        }
+        #[derive(serde::Deserialize)]
+        struct Hud {
+            #[serde(rename = "GlobalScale")]
+            global_scale: f64,
+        }
+        let settings: Settings = decode(self.get("/lol-game-settings/v1/game-settings").await?).await?;
+        let scale = settings.hud.global_scale;
+        if !(0.0..=1.0).contains(&scale) {
+            return Err(LcuError::SessionUnavailable);
+        }
+        Ok(scale)
+    }
+
     pub async fn pick(&self, mode: GameKind) -> Result<Option<ChampSelectPick>> {
+        Ok(self
+            .selection_session()
+            .await?
+            .and_then(|session| session.pick(mode)))
+    }
+
+    pub async fn pick_and_bench(
+        &self,
+        mode: GameKind,
+    ) -> Result<(Option<ChampSelectPick>, Option<ChampSelectBench>)> {
+        Ok(match self.selection_session().await? {
+            Some(session) => (session.pick(mode), session.bench(mode)),
+            None => (None, None),
+        })
+    }
+
+    pub async fn swap_bench(credentials: LcuCredentials, champion_id: i32) -> Result<()> {
+        let client = Self::connect(credentials, true)?;
+        let mode = client
+            .gameflow()
+            .await?
+            .kind()
+            .ok_or(LcuError::SessionUnavailable)?;
+        let bench = client
+            .selection_session()
+            .await?
+            .and_then(|session| session.bench(mode))
+            .ok_or(LcuError::SessionUnavailable)?;
+        if champion_id <= 0
+            || !bench
+                .champions
+                .iter()
+                .any(|champion| champion.champion_id == champion_id)
+        {
+            return Err(LcuError::SessionUnavailable);
+        }
+        let path = format!("/lol-champ-select/v1/session/bench/swap/{champion_id}");
+        client.write(Method::POST, &path, None).await
+    }
+
+    async fn selection_session(&self) -> Result<Option<pick::ChampSelect>> {
         let response = self.get("/lol-champ-select/v1/session").await?;
         let status = response.status();
         let bytes = response
             .bytes()
             .await
             .map_err(|_| LcuError::SessionUnavailable)?;
-        pick::parse_pick(status, &bytes, mode)
+        pick::parse_session(status, &bytes)
     }
 }
 

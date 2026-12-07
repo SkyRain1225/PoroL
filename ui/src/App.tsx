@@ -2,12 +2,15 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { CSSProperties, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
-import type { MayhemChampionRow, ModeChampion, ModeQuery, OpggMode, ChampionCounters, ChampionMatchup, TierId, GameData, Lane, PatchVersion, TierApi, TierEntry } from './api/tierApi';
+import type { MayhemChampionRow, ModeChampion, ModeQuery, OpggMode, ChampionCounters, ChampionMatchup, TierId, GameData, Lane, PatchVersion, Skill, TierApi, TierEntry } from './api/tierApi';
 import { Arena, TierSortHeader, tierIcons } from './Arena';
 import { ArenaChampion } from './ArenaChampion';
-import { applySpellRequest, ChampionBuild, type FlashKey, type SpellRequest } from './ChampionBuild';
+import { BenchStrip } from './BenchStrip';
+import { ChampionBuild } from './ChampionBuild';
+import { applyItemSetRequest, cancelItemSetApply, type ItemSetRequest } from './itemSet';
+import { applySpellRequest, cancelSpellApply, type FlashKey, type SpellRequest } from './spellApply';
 import { tauriTierApi } from './api/tauriTierApi';
-import { useLcuChampSelect, type LcuPick } from './useLcuChampSelect';
+import { useLcuChampSelect, type LcuBench, type LcuPick } from './useLcuChampSelect';
 import { Mayhem } from './Mayhem';
 import { MayhemChampion } from './MayhemChampion';
 import { Sidebar, aramIconUrl } from './Sidebar';
@@ -528,13 +531,15 @@ const autoRuneKey = 'porol.autoRune';
 const autoLaunchKey = 'porol.autoLaunch';
 const autoItemKey = 'porol.autoItemSet';
 const autoSpellKey = 'porol.autoSpell';
+const overlayKey = 'porol.overlay';
+const skillOverlayKey = 'porol.skillOverlay';
 const autoAcceptKey = 'porol.autoAccept';
 const autoAcceptDelayKey = 'porol.autoAcceptDelay';
 const autoUpdateKey = 'porol.autoUpdateEnabled';
 const flashKeyStorageKey = 'porol.flashKey';
 
 /** 끄면 대기 중인 자동 적용을 취소한다. */
-function useAutoApply(key: string, cancelCommand: string, api: TierApi, defaultOn = true) {
+function useAutoApply(key: string, cancel: string | (() => void), api: TierApi, defaultOn = true) {
   const [on, setOn] = useState(() => {
     try {
       const stored = window.localStorage.getItem(key);
@@ -546,11 +551,12 @@ function useAutoApply(key: string, cancelCommand: string, api: TierApi, defaultO
       const next = !current;
       try { window.localStorage.setItem(key, next ? '1' : '0'); } catch { /* 이번 실행에서만 유지 */ }
       if (!next && api === tauriTierApi && '__TAURI_INTERNALS__' in window) {
-        void invoke(cancelCommand).catch(() => {});
+        if (typeof cancel === 'string') void invoke(cancel).catch(() => {});
+        else cancel();
       }
       return next;
     });
-  }, [key, cancelCommand, api]);
+  }, [key, cancel, api]);
   return [on, toggle] as const;
 }
 
@@ -614,7 +620,7 @@ export function App({
     isOp?: boolean;
   } | null>(null);
   // 상세에서 팀원으로 건너간 경로. 뒤로 가기는 여기서 하나씩 되돌아간다.
-  const [{ selection: arenaSelection }, setArenaNavigation] = useState<{
+  const [{ selection: arenaSelection, trail: arenaTrail }, setArenaNavigation] = useState<{
     selection: ModeChampion | null;
     trail: ModeChampion[];
   }>({ selection: null, trail: [] });
@@ -697,27 +703,97 @@ export function App({
     }
   }, [api, autoAccept, autoAcceptDelay]);
   const [autoRune, toggleAutoRune] = useAutoApply(autoRuneKey, 'cancel_rune_apply', api);
-  const [autoItem, toggleAutoItem] = useAutoApply(autoItemKey, 'cancel_item_set_apply', api);
-  const [autoSpell, toggleAutoSpell] = useAutoApply(autoSpellKey, 'cancel_spell_apply', api, false);
+  const activeItemRequest = useRef<ItemSetRequest>();
+  const activeSpellRequest = useRef<SpellRequest>();
+  const lastItemSetKey = useRef<string>();
+  const lastSpellRequest = useRef<SpellRequest>();
+  const cancelAutoItem = useCallback(() => {
+    lastItemSetKey.current = undefined;
+    cancelItemSetApply();
+  }, []);
+  const cancelAutoSpell = useCallback(() => {
+    lastSpellRequest.current = undefined;
+    cancelSpellApply();
+  }, []);
+  const [autoItem, toggleAutoItem] = useAutoApply(autoItemKey, cancelAutoItem, api);
+  const [autoSpell, toggleAutoSpell] = useAutoApply(autoSpellKey, cancelAutoSpell, api, false);
   const [flashKey, setFlashKey] = useState<FlashKey>(() => {
     try { return window.localStorage.getItem(flashKeyStorageKey) === 'D' ? 'D' : 'F'; }
     catch { return 'F'; }
   });
-  // 빌드에서 설정으로 이동해도 현재 픽의 추천 스펠은 다시 적용할 수 있다.
-  const activeSpellRequest = useRef<SpellRequest>();
+  const activeLcuPick = useRef<LcuPick>();
+  const [pendingPick, setPendingPick] = useState<LcuPick | null>(null);
+  const [detailLcuPick, setDetailLcuPick] = useState<LcuPick | null>(null);
+  const canAutoApply = api === tauriTierApi && '__TAURI_INTERNALS__' in window;
+  const [skillOverlay, setSkillOverlay] = useState(() => {
+    try { return window.localStorage.getItem(skillOverlayKey) === '1'; }
+    catch { return false; }
+  });
+  useEffect(() => {
+    try { window.localStorage.setItem(skillOverlayKey, skillOverlay ? '1' : '0'); }
+    catch { /* 이번 실행에서만 유지 */ }
+  }, [skillOverlay]);
+  // 오버레이 전체 스위치가 꺼져 있으면 개별 기능은 선택값만 남기고 표시하지 않는다.
+  const [overlayEnabled, setOverlayEnabled] = useState(() => {
+    try { return window.localStorage.getItem(overlayKey) === '1'; }
+    catch { return false; }
+  });
+  useEffect(() => {
+    try { window.localStorage.setItem(overlayKey, overlayEnabled ? '1' : '0'); }
+    catch { /* 이번 실행에서만 유지 */ }
+  }, [overlayEnabled]);
+  useEffect(() => {
+    if (canAutoApply) void invoke('set_skill_overlay_enabled', { enabled: overlayEnabled && skillOverlay }).catch(() => {});
+  }, [canAutoApply, overlayEnabled, skillOverlay]);
+
+  const submitItemRequest = useCallback((request: ItemSetRequest) => {
+    const pick = activeLcuPick.current;
+    if (!canAutoApply || pick?.championId !== request.championId) return;
+    activeItemRequest.current = request;
+    if (!autoItem) return;
+    const key = JSON.stringify(request);
+    if (lastItemSetKey.current === key) return;
+    lastItemSetKey.current = key;
+    applyItemSetRequest(request, pick.mode);
+  }, [autoItem, canAutoApply]);
+
   const submitSpellRequest = useCallback((request: SpellRequest) => {
+    if (!canAutoApply || activeLcuPick.current?.championId !== request.championId) return;
     activeSpellRequest.current = request;
+    if (!autoSpell) return;
+    const previous = lastSpellRequest.current;
+    if (previous?.championId === request.championId && previous.flashKey === request.flashKey
+      && request.spellIds.every(id => previous.spellIds.includes(id))) return;
+    lastSpellRequest.current = request;
     applySpellRequest(request);
-  }, []);
+  }, [autoSpell, canAutoApply]);
+
+  const submitDetailItems = useCallback((request: ItemSetRequest) => {
+    if (activeLcuPick.current === detailLcuPick) submitItemRequest(request);
+  }, [detailLcuPick, submitItemRequest]);
+  const submitDetailSpell = useCallback((request: SpellRequest) => {
+    if (activeLcuPick.current === detailLcuPick) submitSpellRequest(request);
+  }, [detailLcuPick, submitSpellRequest]);
+  const itemApply = canAutoApply && detailLcuPick ? submitDetailItems : undefined;
+  const spellApply = canAutoApply && detailLcuPick ? { flashKey, onSpellRequest: submitDetailSpell } : undefined;
+  const submitSkillOrder = useCallback((order: Skill[]) => {
+    if (!canAutoApply || !detailLcuPick || activeLcuPick.current !== detailLcuPick) return;
+    const { revision, championId, mode } = detailLcuPick;
+    void invoke('set_skill_overlay_order', { revision, championId, mode, order }).catch(() => {});
+  }, [canAutoApply, detailLcuPick]);
+
+  // 설정 화면에서도 현재 픽에서 확인한 추천을 다시 적용할 수 있다.
+  useEffect(() => {
+    if (autoItem && activeItemRequest.current) submitItemRequest(activeItemRequest.current);
+  }, [autoItem, submitItemRequest]);
+  useEffect(() => {
+    if (autoSpell && activeSpellRequest.current) submitSpellRequest({ ...activeSpellRequest.current, flashKey });
+  }, [autoSpell, flashKey, submitSpellRequest]);
+
   const selectFlashKey = (key: FlashKey) => {
     setFlashKey(key);
     try { window.localStorage.setItem(flashKeyStorageKey, key); } catch { /* 이번 실행에서만 유지 */ }
-    const request = activeSpellRequest.current;
-    if (autoSpell && api === tauriTierApi && request && request.flashKey !== key) {
-      submitSpellRequest({ ...request, flashKey: key });
-    }
   };
-  const [pendingPick, setPendingPick] = useState<LcuPick | null>(null);
   const clearPendingPick = useCallback(() => setPendingPick(null), []);
   const changeAugmentList = useCallback((open: boolean) => {
     setAugmentList(open);
@@ -735,7 +811,14 @@ export function App({
     mainTop: number;
   }>();
   const receivePick = useCallback((pick: LcuPick) => {
+    if (activeLcuPick.current && canAutoApply) {
+      cancelAutoItem();
+      cancelAutoSpell();
+    }
+    activeLcuPick.current = pick;
+    activeItemRequest.current = undefined;
     activeSpellRequest.current = undefined;
+    setDetailLcuPick(null);
     returnPosition.current = undefined;
     setSettingsOpen(false);
     setBuildSelection(null);
@@ -745,22 +828,44 @@ export function App({
     if (pick.mode === 'aram' || pick.mode === 'mayhem') setAramTab(pick.mode);
     if (pick.mode === 'rift' && pick.lane) setRiftLane(pick.lane);
     setPendingPick(pick);
-  }, []);
+  }, [canAutoApply, cancelAutoItem, cancelAutoSpell]);
   const endPick = useCallback(() => {
+    activeLcuPick.current = undefined;
+    activeItemRequest.current = undefined;
     activeSpellRequest.current = undefined;
-    if (api === tauriTierApi && '__TAURI_INTERNALS__' in window) {
+    setDetailLcuPick(null);
+    if (canAutoApply) {
       void invoke('cancel_rune_apply').catch(() => {});
-      void invoke('cancel_item_set_apply').catch(() => {});
-      void invoke('cancel_spell_apply').catch(() => {});
+      cancelAutoItem();
+      cancelAutoSpell();
     }
     setPendingPick(null);
     setBuildSelection(current => current?.fromLcu ? { ...current, fromLcu: false } : current);
-  }, [api]);
-  useLcuChampSelect(receivePick, endPick);
+  }, [canAutoApply, cancelAutoItem, cancelAutoSpell]);
+  const { selecting: champSelecting, bench } = useLcuChampSelect(receivePick, endPick);
+  const [benchSwapping, setBenchSwapping] = useState(false);
+  const [failedBench, setFailedBench] = useState<LcuBench | null>(null);
+  const benchSwapPending = useRef(false);
+  async function swapBench(championId: number) {
+    if (!bench || !champSelecting || benchSwapPending.current) return;
+    benchSwapPending.current = true;
+    setBenchSwapping(true);
+    try {
+      await invoke('bench_swap', { championId });
+    } catch {
+      setFailedBench(bench);
+    } finally {
+      benchSwapPending.current = false;
+      setBenchSwapping(false);
+    }
+  }
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-champ-select', champSelecting);
+  }, [champSelecting]);
 
   const loadMayhem = useCallback(() => api.mayhemChampions(), [api]);
   const { data: mayhemList } = useCachedTierQuery(tierCacheKey(api, 'opgg', 'mayhem', 'champion', undefined),
-    loadMayhem, pendingPick?.mode === 'mayhem');
+    loadMayhem, pendingPick?.mode === 'mayhem' || (champSelecting && bench?.mode === 'mayhem' && isMayhem && !settingsOpen));
   const [savedTierLists] = useState(() => ({ api, snapshot: readTierSnapshot() }));
   const snapshot = savedTierLists.api === api ? savedTierLists.snapshot : null;
   const versionsRequest = useRef<{ api: TierApi; promise: Promise<PatchVersion[]> }>();
@@ -792,6 +897,7 @@ export function App({
 
   const saveReturnPosition = useCallback((button: HTMLButtonElement) => {
     setPendingPick(null);
+    setDetailLcuPick(null);
     returnPosition.current = {
       button,
       panelLeft: panelRef.current?.scrollLeft ?? 0,
@@ -864,7 +970,7 @@ export function App({
   }, [detailOpen]);
 
   useEffect(() => {
-    if (!pendingPick) return;
+    if (!pendingPick || activeLcuPick.current !== pendingPick) return;
     const { mode: target, championId } = pendingPick;
     if (target === 'rift') {
       const tierName = entries?.find(row => row.championId === championId)?.name;
@@ -875,12 +981,14 @@ export function App({
       if (!row || !mayhemList) return;
       setMayhemSelection({ ...row, patch: mayhemList.patch });
     } else {
+      if (target !== opggMode) return;
       const row = loadedList?.entries.find(row => row.id === championId);
       if (!row) return;
       setArenaNavigation({ selection: row, trail: [] });
     }
+    setDetailLcuPick(pendingPick);
     setPendingPick(null);
-  }, [pendingPick, entries, gameData, riftLane, mayhemList, loadedList]);
+  }, [pendingPick, entries, gameData, riftLane, mayhemList, loadedList, opggMode]);
 
   const needsGameData = mode !== 'rift' || (buildSelection !== null && !buildSelection.name);
   const buildName = buildSelection && (buildSelection.name
@@ -957,9 +1065,17 @@ export function App({
     filters={modeFilters} modeTabs={mode === 'aram' ? aramPicker : undefined} onAugmentsChange={changeAugmentList}
     panelRef={panelRef} onOpen={openArenaChampion} />;
 
+  const shownBench = champSelecting ? bench : null;
+
   return (
     <>
+    <span className="build-sr-only" role="status">{champSelecting ? '챔피언 선택 중' : ''}</span>
     {!detailOpen && <TitleBar crumbs={settingsOpen ? ['설정'] : listCrumbs} />}
+    {shownBench && mode === 'aram' && aramTab === shownBench.mode && !settingsOpen && !buildSelection && (
+      <BenchStrip bench={shownBench} aramChampions={shownBench.mode === 'aram' ? loadedList?.entries : undefined}
+        mayhemChampions={mayhemList?.entries} gameData={gameData} swapping={benchSwapping}
+        failed={failedBench === shownBench} onSwap={swapBench} />
+    )}
     <div className="tier-layout" hidden={detailOpen}>
       {!detailOpen && (
         <Sidebar mode={mode} aramDisabled={false} settings={settingsOpen} onSettings={() => { clearPendingPick(); setSettingsOpen(true); }}
@@ -972,93 +1088,120 @@ export function App({
       >
         {(settingsOpen || installStarted) && <section hidden={!settingsOpen} className="settings-page" aria-label="설정">
           <h1 className="build-sr-only">설정</h1>
-          <h2 className="settings-group-title">게임</h2>
-          <div className="settings-box">
-            <div className="settings-row">
-              <div className="settings-text">
-                <span id="auto-accept-label" className="settings-label">자동 수락</span>
-                <span id="auto-accept-desc" className="settings-desc">매칭 수락 창이 뜨면 설정한 시간 뒤에 수락합니다.</span>
+          <div className="settings-column">
+            <h2 className="settings-group-title">게임</h2>
+            <div className="settings-box">
+              <div className="settings-row">
+                <div className="settings-text">
+                  <span id="auto-rune-label" className="settings-label">자동 룬 설정</span>
+                  <span id="auto-rune-desc" className="settings-desc">픽창에서 챔피언을 고르면 빌드 화면의 룬을 롤 클라이언트에 룬 페이지로 바로 적용합니다.</span>
+                </div>
+                <button type="button" role="switch" className="settings-switch" aria-checked={autoRune}
+                  aria-labelledby="auto-rune-label" aria-describedby="auto-rune-desc" onClick={toggleAutoRune}>
+                  <span className="settings-switch-thumb" aria-hidden="true" />
+                </button>
               </div>
-              <button type="button" role="switch" className="settings-switch" aria-checked={autoAccept}
-                aria-labelledby="auto-accept-label" aria-describedby="auto-accept-desc" onClick={() => setAutoAccept(on => !on)}>
-                <span className="settings-switch-thumb" aria-hidden="true" />
-              </button>
+              <div className="settings-row">
+                <div className="settings-text">
+                  <span id="auto-item-label" className="settings-label">자동 아이템 설정</span>
+                  <span id="auto-item-desc" className="settings-desc">협곡·칼바람·아수라장·아레나 픽창에서 챔피언을 고르면 빌드 아이템을 세트로 만듭니다.</span>
+                </div>
+                <button type="button" role="switch" className="settings-switch" aria-checked={autoItem}
+                  aria-labelledby="auto-item-label" aria-describedby="auto-item-desc" onClick={toggleAutoItem}>
+                  <span className="settings-switch-thumb" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="settings-row">
+                <div className="settings-text">
+                  <span id="auto-spell-label" className="settings-label">자동 스펠 설정</span>
+                  <span id="auto-spell-desc" className="settings-desc">협곡·칼바람·아수라장 픽창에서 챔피언을 고르면 추천 소환사 주문으로 바꿉니다.</span>
+                </div>
+                <button type="button" role="switch" className="settings-switch" aria-checked={autoSpell}
+                  aria-labelledby="auto-spell-label" aria-describedby="auto-spell-desc" onClick={toggleAutoSpell}>
+                  <span className="settings-switch-thumb" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="settings-row settings-row-sub">
+                <span className="settings-label">점멸 키</span>
+                <div className="lane-picker settings-flash-keys" role="group" aria-label="점멸 키">
+                  {(['D', 'F'] as const).map(key => (
+                    <button key={key} type="button" aria-pressed={flashKey === key} onClick={() => selectFlashKey(key)}>
+                      {key}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="settings-row">
+                <div className="settings-text">
+                  <span id="auto-accept-label" className="settings-label">자동 수락</span>
+                  <span id="auto-accept-desc" className="settings-desc">매칭 수락 창이 뜨면 설정한 시간 뒤에 수락합니다.</span>
+                </div>
+                <button type="button" role="switch" className="settings-switch" aria-checked={autoAccept}
+                  aria-labelledby="auto-accept-label" aria-describedby="auto-accept-desc" onClick={() => setAutoAccept(on => !on)}>
+                  <span className="settings-switch-thumb" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="settings-row settings-row-sub">
+                <span id="auto-accept-delay-label" className="settings-label">수락 지연 시간</span>
+                <div className="lane-picker settings-delay" role="group" aria-labelledby="auto-accept-delay-label"
+                  data-off={!autoAccept || undefined}>
+                  <button type="button" aria-label="수락 지연 1초 줄이기" disabled={!autoAccept || autoAcceptDelay === 0}
+                    onClick={() => setAutoAcceptDelay(value => Math.max(0, value - 1))}>−</button>
+                  <output>{autoAcceptDelay}초</output>
+                  <button type="button" aria-label="수락 지연 1초 늘리기" disabled={!autoAccept || autoAcceptDelay === 8}
+                    onClick={() => setAutoAcceptDelay(value => Math.min(8, value + 1))}>+</button>
+                </div>
+              </div>
             </div>
-            <div className="settings-row settings-row-sub">
-              <span id="auto-accept-delay-label" className="settings-label">수락 지연 시간</span>
-              <div className="lane-picker settings-delay" role="group" aria-labelledby="auto-accept-delay-label"
-                data-off={!autoAccept || undefined}>
-                <button type="button" aria-label="수락 지연 1초 줄이기" disabled={!autoAccept || autoAcceptDelay === 0}
-                  onClick={() => setAutoAcceptDelay(value => Math.max(0, value - 1))}>−</button>
-                <output>{autoAcceptDelay}초</output>
-                <button type="button" aria-label="수락 지연 1초 늘리기" disabled={!autoAccept || autoAcceptDelay === 8}
-                  onClick={() => setAutoAcceptDelay(value => Math.min(8, value + 1))}>+</button>
+            <h2 className="settings-group-title">앱</h2>
+            <div className="settings-box">
+              <div className="settings-row">
+                <div className="settings-text">
+                  <span id="auto-launch-label" className="settings-label">롤 실행 시 자동 열기</span>
+                  <span id="auto-launch-desc" className="settings-desc">PoroL이 트레이에 대기하다가 롤 클라이언트를 실행하면 창을 엽니다.</span>
+                </div>
+                <button type="button" role="switch" className="settings-switch" aria-checked={autoLaunch}
+                  aria-labelledby="auto-launch-label" aria-describedby="auto-launch-desc" onClick={() => setAutoLaunch(on => !on)}>
+                  <span className="settings-switch-thumb" aria-hidden="true" />
+                </button>
               </div>
-            </div>
-            <div className="settings-row">
-              <div className="settings-text">
-                <span id="auto-rune-label" className="settings-label">자동 룬 설정</span>
-                <span id="auto-rune-desc" className="settings-desc">픽창에서 챔피언을 고르면 빌드 화면의 룬을 롤 클라이언트에 룬 페이지로 바로 적용합니다.</span>
+              <div className="settings-row">
+                <div className="settings-text">
+                  <span id="auto-update-label" className="settings-label">자동 업데이트</span>
+                  <span id="auto-update-desc" className="settings-desc">앱을 켤 때 새 버전이 있으면 설치하고 다시 시작합니다.</span>
+                </div>
+                <button type="button" role="switch" className="settings-switch" aria-checked={autoUpdate}
+                  aria-labelledby="auto-update-label" aria-describedby="auto-update-desc" onClick={() => setAutoUpdate(on => !on)}>
+                  <span className="settings-switch-thumb" aria-hidden="true" />
+                </button>
               </div>
-              <button type="button" role="switch" className="settings-switch" aria-checked={autoRune}
-                aria-labelledby="auto-rune-label" aria-describedby="auto-rune-desc" onClick={toggleAutoRune}>
-                <span className="settings-switch-thumb" aria-hidden="true" />
-              </button>
-            </div>
-            <div className="settings-row">
-              <div className="settings-text">
-                <span id="auto-spell-label" className="settings-label">자동 스펠 설정</span>
-                <span id="auto-spell-desc" className="settings-desc">협곡 픽창에서 챔피언을 고르면 추천 소환사 주문으로 바꿉니다.</span>
-              </div>
-              <button type="button" role="switch" className="settings-switch" aria-checked={autoSpell}
-                aria-labelledby="auto-spell-label" aria-describedby="auto-spell-desc" onClick={toggleAutoSpell}>
-                <span className="settings-switch-thumb" aria-hidden="true" />
-              </button>
-            </div>
-            <div className="settings-row settings-row-sub">
-              <span className="settings-label">점멸 키</span>
-              <div className="lane-picker settings-flash-keys" role="group" aria-label="점멸 키">
-                {(['D', 'F'] as const).map(key => (
-                  <button key={key} type="button" aria-pressed={flashKey === key} onClick={() => selectFlashKey(key)}>
-                    {key}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="settings-row">
-              <div className="settings-text">
-                <span id="auto-item-label" className="settings-label">자동 아이템 설정</span>
-                <span id="auto-item-desc" className="settings-desc">협곡 픽창에서 챔피언을 고르면 빌드 화면의 아이템을 아이템 세트로 만듭니다.</span>
-              </div>
-              <button type="button" role="switch" className="settings-switch" aria-checked={autoItem}
-                aria-labelledby="auto-item-label" aria-describedby="auto-item-desc" onClick={toggleAutoItem}>
-                <span className="settings-switch-thumb" aria-hidden="true" />
-              </button>
+              <UpdateControl updater={sharedUpdater} onInstallStart={onInstallStart} autoInstalling={autoInstalling} />
             </div>
           </div>
-          <h2 className="settings-group-title">앱</h2>
-          <div className="settings-box">
-            <div className="settings-row">
-              <div className="settings-text">
-                <span id="auto-launch-label" className="settings-label">롤 실행 시 자동 열기</span>
-                <span id="auto-launch-desc" className="settings-desc">PoroL이 트레이에 대기하다가 롤 클라이언트를 실행하면 창을 엽니다.</span>
+          <div className="settings-column">
+            <h2 className="settings-group-title">오버레이</h2>
+            <div className="settings-box">
+              <div className="settings-row">
+                <div className="settings-text">
+                  <span id="overlay-label" className="settings-label">오버레이 사용</span>
+                  <span id="overlay-desc" className="settings-desc">게임 화면 위에 PoroL 표시를 띄웁니다.</span>
+                </div>
+                <button type="button" role="switch" className="settings-switch" aria-checked={overlayEnabled}
+                  aria-labelledby="overlay-label" aria-describedby="overlay-desc" onClick={() => setOverlayEnabled(on => !on)}>
+                  <span className="settings-switch-thumb" aria-hidden="true" />
+                </button>
               </div>
-              <button type="button" role="switch" className="settings-switch" aria-checked={autoLaunch}
-                aria-labelledby="auto-launch-label" aria-describedby="auto-launch-desc" onClick={() => setAutoLaunch(on => !on)}>
-                <span className="settings-switch-thumb" aria-hidden="true" />
-              </button>
-            </div>
-            <div className="settings-row">
-              <div className="settings-text">
-                <span id="auto-update-label" className="settings-label">자동 업데이트</span>
-                <span id="auto-update-desc" className="settings-desc">앱을 켤 때 새 버전이 있으면 설치하고 다시 시작합니다.</span>
+              <div className="settings-row" data-off={overlayEnabled ? undefined : ''}>
+                <div className="settings-text">
+                  <span id="skill-overlay-label" className="settings-label">스킬 추천</span>
+                  <span id="skill-overlay-desc" className="settings-desc">게임 중 스킬 포인트가 있으면 추천 스킬의 + 버튼을 강조합니다.</span>
+                </div>
+                <button type="button" role="switch" className="settings-switch" aria-checked={skillOverlay} disabled={!overlayEnabled}
+                  aria-labelledby="skill-overlay-label" aria-describedby="skill-overlay-desc" onClick={() => setSkillOverlay(on => !on)}>
+                  <span className="settings-switch-thumb" aria-hidden="true" />
+                </button>
               </div>
-              <button type="button" role="switch" className="settings-switch" aria-checked={autoUpdate}
-                aria-labelledby="auto-update-label" aria-describedby="auto-update-desc" onClick={() => setAutoUpdate(on => !on)}>
-                <span className="settings-switch-thumb" aria-hidden="true" />
-              </button>
             </div>
-            <UpdateControl updater={sharedUpdater} onInstallStart={onInstallStart} autoInstalling={autoInstalling} />
           </div>
         </section>}
         {settingsOpen ? null : isArena ? modePanel : <>
@@ -1150,14 +1293,23 @@ export function App({
       setSettingsOpen(false);
       setMode(next);
     }} />
-    {arenaSelection && <ArenaChampion mode={opggMode} query={effectiveQuery} filters={opggMode === 'arena' || opggMode === 'aram' ? null : modeFilters} api={api} selection={arenaSelection} gameData={gameData} onBack={closeArenaChampion} onHome={leaveArenaChampion} onOpenChampion={openArenaTeammate} champions={modeList.data?.entries} />}
-    {mayhemSelection && <MayhemChampion api={api} selection={mayhemSelection} onBack={closeMayhemChampion} />}
+    {arenaSelection && <ArenaChampion mode={opggMode} query={effectiveQuery} filters={opggMode === 'arena' || opggMode === 'aram' ? null : modeFilters} api={api} selection={arenaSelection} gameData={gameData} onBack={closeArenaChampion} onHome={leaveArenaChampion} onOpenChampion={openArenaTeammate} champions={modeList.data?.entries}
+      onSkillOrder={arenaTrail.length === 0 && detailLcuPick?.mode === opggMode && detailLcuPick.championId === arenaSelection.id ? submitSkillOrder : undefined}
+      spellApply={arenaTrail.length === 0 && detailLcuPick?.mode === 'aram' && detailLcuPick.championId === arenaSelection.id ? spellApply : undefined}
+      itemApply={arenaTrail.length === 0 && detailLcuPick?.mode === opggMode && detailLcuPick.championId === arenaSelection.id ? itemApply : undefined} />}
+    {mayhemSelection && <MayhemChampion api={api} selection={mayhemSelection} onBack={closeMayhemChampion}
+      onSkillOrder={detailLcuPick?.mode === 'mayhem' && detailLcuPick.championId === mayhemSelection.championId ? submitSkillOrder : undefined}
+      spellApply={detailLcuPick?.mode === 'mayhem' && detailLcuPick.championId === mayhemSelection.championId ? spellApply : undefined}
+      itemApply={detailLcuPick?.mode === 'mayhem' && detailLcuPick.championId === mayhemSelection.championId ? itemApply : undefined} />}
     {buildSelection && (
       <ChampionBuild api={api} selection={{ ...buildSelection, name: buildName ?? `챔피언 ${buildSelection.championId}` }}
-        lcuApply={(autoRune || autoItem || autoSpell) && buildSelection.fromLcu && api === tauriTierApi
+        onSkillOrder={buildSelection.fromLcu && detailLcuPick?.mode === 'rift' && detailLcuPick.championId === buildSelection.championId ? submitSkillOrder : undefined}
+        lcuApply={(autoRune || itemApply || spellApply) && buildSelection.fromLcu && api === tauriTierApi
           ? {
             championName: buildName && buildName !== `#${buildSelection.championId}` ? buildName : undefined,
-            rune: autoRune, item: autoItem, spell: autoSpell, flashKey, onSpellRequest: submitSpellRequest,
+            rune: autoRune,
+            item: detailLcuPick?.mode === 'rift' ? itemApply : undefined,
+            spell: detailLcuPick?.mode === 'rift' ? spellApply : undefined,
           } : undefined}
         lanes={lanes} tier={tier} version={version} onBack={closeBuild} />
     )}

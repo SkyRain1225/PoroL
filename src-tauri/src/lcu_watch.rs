@@ -1,15 +1,18 @@
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use lcu::ready_check::{AutoAccept, Decision};
 use lcu::ws::Subscription;
-use lcu::{ChampSelectPick, LcuClient, LcuCredentials, read_lockfile};
+use lcu::{ChampSelectBench, ChampSelectPick, LcuClient, LcuCredentials, read_lockfile};
 use tauri::{AppHandle, Emitter, Listener, Manager};
 use tokio::{
     sync::{Notify, watch},
     time::{sleep, timeout},
 };
 
-use crate::lol_install::LolInstall;
+use crate::{lol_install::LolInstall, skill_overlay::Overlay};
 
 enum Phase {
     Disconnected,
@@ -66,10 +69,24 @@ pub fn start(app: AppHandle) {
 struct Selection {
     active: bool,
     last: Option<ChampSelectPick>,
+    bench: Option<ChampSelectBench>,
     unsupported: Option<(i32, String, i32)>,
 }
 
+#[derive(Clone, serde::Serialize)]
+struct PickEvent {
+    #[serde(flatten)]
+    pick: ChampSelectPick,
+    revision: u32,
+}
+
 impl Selection {
+    fn update_bench(&mut self, app: &AppHandle, bench: Option<ChampSelectBench>) {
+        if self.bench != bench && app.emit("lcu-bench", &bench).is_ok() {
+            self.bench = bench;
+        }
+    }
+
     fn end(&mut self, app: &AppHandle) {
         if self.active {
             let _ = app.emit("lcu-champ-select-end", ());
@@ -77,14 +94,25 @@ impl Selection {
         *self = Self::default();
     }
 
-    async fn poll(&mut self, app: &AppHandle, client: &LcuClient, phase: &str) -> lcu::Result<()> {
+    async fn poll(
+        &mut self,
+        app: &AppHandle,
+        client: &LcuClient,
+        phase: &str,
+        overlay: &Overlay,
+    ) -> lcu::Result<()> {
         if phase != "ChampSelect" {
             self.end(app);
             return Ok(());
         }
+        if !self.active {
+            let _ = app.emit("lcu-champ-select-start", ());
+        }
         self.active = true;
         let game = client.gameflow().await?;
         let Some(mode) = game.kind() else {
+            self.update_bench(app, None);
+            overlay.invalidate_pick();
             let (queue, mode, map) = game.queue_info();
             let info = (queue, mode.to_owned(), map);
             if self.unsupported.as_ref() != Some(&info) {
@@ -94,10 +122,20 @@ impl Selection {
             return Ok(());
         };
         self.unsupported = None;
-        if let Some(pick) = client.pick(mode).await? {
-            if self.last != Some(pick) && app.emit("lcu-champ-select", pick).is_ok() {
-                self.last = Some(pick);
+        let (pick, bench) = client.pick_and_bench(mode).await?;
+        self.update_bench(app, bench);
+        if let Some(pick) = pick {
+            let revision = overlay.observe_pick(pick);
+            if self.last != Some(pick) {
+                if app
+                    .emit("lcu-champ-select", PickEvent { pick, revision })
+                    .is_ok()
+                {
+                    self.last = Some(pick);
+                }
             }
+        } else {
+            overlay.invalidate_pick();
         }
         Ok(())
     }
@@ -106,14 +144,14 @@ impl Selection {
 struct Connection {
     ready_since: Option<Instant>,
     credentials: LcuCredentials,
-    client: LcuClient,
+    client: Arc<LcuClient>,
     connected: watch::Receiver<bool>,
     worker: tokio::task::JoinHandle<()>,
 }
 
 impl Connection {
     fn new(credentials: LcuCredentials) -> lcu::Result<Self> {
-        let client = LcuClient::new(credentials.clone())?;
+        let client = Arc::new(LcuClient::new(credentials.clone())?);
         let (updates, connected) = watch::channel(false);
         let worker = tokio::spawn(subscribe(credentials.clone(), updates));
         Ok(Self {
@@ -176,6 +214,7 @@ async fn subscribe(credentials: LcuCredentials, updates: watch::Sender<bool>) {
 async fn watch(app: AppHandle, mut settings: watch::Receiver<AutoAccept>) {
     let install = app.state::<LolInstall>();
     let game_phase = app.state::<GamePhase>();
+    let overlay = app.state::<Overlay>();
     let mut last_lockfile = None;
     let mut connection: Option<Connection> = None;
     let mut selection = Selection::default();
@@ -189,6 +228,7 @@ async fn watch(app: AppHandle, mut settings: watch::Receiver<AutoAccept>) {
         let started = Instant::now();
         let lockfile = install.folder().join("lockfile");
         if last_lockfile.as_ref() != Some(&lockfile) {
+            overlay.reset();
             selection.end(&app);
             connection = None;
         }
@@ -198,6 +238,7 @@ async fn watch(app: AppHandle, mut settings: watch::Receiver<AutoAccept>) {
         match credentials {
             Ok(Some(credentials)) => {
                 if connection.as_ref().map(|c| &c.credentials) != Some(&credentials) {
+                    overlay.reset();
                     selection.end(&app);
                     connection = Connection::new(credentials).ok();
                 }
@@ -214,16 +255,27 @@ async fn watch(app: AppHandle, mut settings: watch::Receiver<AutoAccept>) {
                         },
                     );
                     if let Ok(phase) = phase {
+                        overlay.update_phase(&phase, &c.client);
                         if last_session.as_ref() != Some(&c.credentials) {
                             last_session = Some(c.credentials.clone());
                             if *preference.borrow() == Some(true) {
                                 crate::autolaunch::open(&app);
                             }
                         }
-                        let _ = selection.poll(&app, &c.client, &phase).await;
+                        if selection
+                            .poll(&app, &c.client, &phase, &overlay)
+                            .await
+                            .is_err()
+                        {
+                            overlay.invalidate_pick();
+                            selection.update_bench(&app, None);
+                        }
                         if let Ok(Some(remaining)) = c.poll_ready_check(&phase, &settings).await {
                             delay = remaining;
                         }
+                    } else {
+                        overlay.pause_game();
+                        selection.update_bench(&app, None);
                     }
                     if selection.active && !connected {
                         delay = Duration::from_millis(250);
@@ -233,12 +285,15 @@ async fn watch(app: AppHandle, mut settings: watch::Receiver<AutoAccept>) {
                 }
             }
             Ok(None) => {
+                overlay.reset();
                 selection.end(&app);
                 connection = None;
                 game_phase.record(started, Phase::Disconnected);
                 delay = Duration::from_secs(5);
             }
             Err(_) => {
+                overlay.pause_game();
+                selection.update_bench(&app, None);
                 game_phase.record(started, Phase::Unavailable);
             }
         }
@@ -249,6 +304,7 @@ async fn watch(app: AppHandle, mut settings: watch::Receiver<AutoAccept>) {
                 _ = settings.changed() => {},
                 result = c.connected.changed() => {
                     if result.is_err() {
+                        overlay.reset();
                         connection = None;
                     }
                 }

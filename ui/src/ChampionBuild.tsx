@@ -3,15 +3,16 @@ import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { RunePageData, RuneStat, TierId, GameData, Lane, RiftBuild, RiftRow, RiftOpponent, RiftSynergyGroup, TierApi, TierEntry } from './api/tierApi';
+import type { RunePageData, RuneStat, TierId, GameData, Lane, RiftBuild, RiftRow, RiftOpponent, RiftSynergyGroup, Skill, TierApi, TierEntry } from './api/tierApi';
 import { Section as BuildSection } from './ChampionDetailScreen';
-import { BuildSections, RiftHeaderBuild } from './BuildSections';
-import { riftItemSet, type RiftItemSet } from './itemSet';
+import { BuildSections, displayedSkillOrder, RiftHeaderBuild } from './BuildSections';
+import { riftItemSet, useItemSetApplication, type ItemSetApplication } from './itemSet';
 import { createBoundedCache, tierCacheKey } from './api/tierCache';
 import { portraitUrl, recoverPortrait } from './portrait';
 import { TitleBar } from './TitleBar';
 import { ArenaTierBadge, AugmentTooltip } from './Arena';
 import { DetailBuildHeaderSkeleton, DetailSkeletonBox } from './Skeleton';
+import { SpellApplication, type SpellApplyOptions } from './spellApply';
 
 export { Chevron } from './BuildSections';
 const sharePercent = new Intl.NumberFormat('ko-KR', { style: 'percent', maximumFractionDigits: 0 });
@@ -296,24 +297,10 @@ function selectSecondaryRune(chosen: number[], row: readonly number[], id: numbe
 type RuneEdits = { primary?: number[]; secondary?: number[]; shardChoice?: number | number[] };
 
 let runeApplySeq = 0;
-let itemSetApplySeq = 0;
-let spellApplySeq = 0;
-
-type ItemSetRequest = { championId: number; itemSet: RiftItemSet };
-export type FlashKey = 'D' | 'F';
-export type SpellRequest = { championId: number; spellIds: [number, number]; flashKey: FlashKey };
-
-export function applySpellRequest(request: SpellRequest) {
-  void invoke('apply_summoner_spells', { ...request, seq: ++spellApplySeq }).catch(() => {});
-}
-
-function RuneApplication({ name, runes, championId, itemSetRequest, spellRequest, onSpellRequest }: {
-  name?: string; runes?: RunePageData; championId?: number; itemSetRequest?: ItemSetRequest; spellRequest?: SpellRequest;
-  onSpellRequest?: (request: SpellRequest) => void;
+function RuneApplication({ name, runes, championId }: {
+  name?: string; runes?: RunePageData; championId?: number;
 }) {
   const lastSent = useRef<{ key: string }>();
-  const lastItemSetSent = useRef<string>();
-  const lastSpellsSent = useRef<string>();
   const mounted = useRef(false);
   const [notice, setNotice] = useState('');
   useLayoutEffect(() => {
@@ -323,27 +310,6 @@ function RuneApplication({ name, runes, championId, itemSetRequest, spellRequest
 
   useEffect(() => {
     if (!('__TAURI_INTERNALS__' in window)) return;
-    // 아이템 세트는 룬 검증과 무관하게 먼저 보낸다.
-    if (itemSetRequest) {
-      const key = JSON.stringify(itemSetRequest);
-      if (lastItemSetSent.current !== key) {
-        lastItemSetSent.current = key;
-        void invoke('apply_item_set', { ...itemSetRequest, seq: ++itemSetApplySeq }).catch(() => {});
-      }
-    } else {
-      lastItemSetSent.current = undefined;
-    }
-
-    if (spellRequest) {
-      const key = JSON.stringify(spellRequest);
-      // 다시 불러오는 동안(요청 없음)에는 비우지 않아, 직접 바꾼 스펠을 같은 추천으로 덮지 않는다.
-      if (lastSpellsSent.current !== key) {
-        lastSpellsSent.current = key;
-        onSpellRequest?.(spellRequest);
-      }
-    }
-
-    // 이름이 없으면 자동 룬 설정이 꺼진 상태다.
     if (!name || !runes || !championId) { lastSent.current = undefined; return; }
     const { primaryStyle, subStyle, primary, secondary, shards } = runes;
     const selectedPerkIds = [...primary, ...secondary, ...shards];
@@ -373,12 +339,12 @@ function RuneApplication({ name, runes, championId, itemSetRequest, spellRequest
         setNotice('룬 페이지가 가득 차 적용 못함');
       }
     });
-  }, [championId, name, runes, itemSetRequest, spellRequest, onSpellRequest]);
+  }, [championId, name, runes]);
   return notice ? <p className="build-muted" role="status">{notice}</p> : null;
 }
 
-export function RuneSelector({ build, data, pageName, championId, itemSetRequest }: {
-  build: RuneSelectorBuild; data?: GameData; pageName?: string; championId?: number; itemSetRequest?: ItemSetRequest;
+export function RuneSelector({ build, data, pageName, championId }: {
+  build: RuneSelectorBuild; data?: GameData; pageName?: string; championId?: number;
 }) {
   const groups = useMemo(() => groupRunePages(build), [build]);
   const [selection, setSelection] = useState<{ groupKey: string; page: number }>();
@@ -486,7 +452,7 @@ export function RuneSelector({ build, data, pageName, championId, itemSetRequest
             </div>
           </div>
         </div>
-        {(pageName || itemSetRequest) && <RuneApplication name={pageName} runes={displayed} championId={championId} itemSetRequest={itemSetRequest} />}
+        {pageName && <RuneApplication name={pageName} runes={displayed} championId={championId} />}
         <RunePage runes={displayed} data={data} stats={build.runeStats}
           onRuneSelect={selectRune} onShardSelect={selectShard}
           primaryFooter={<dl className="rift-rune-stack" aria-label="룬 페이지 통계">
@@ -624,9 +590,9 @@ function SynergyGrid({ lane, groups, data, loadTiers }: {
 }
 
 type BuildProps = {
+  onSkillOrder?: (order: Skill[]) => void;
   lcuApply?: {
-    championName?: string; rune: boolean; item: boolean; spell: boolean; flashKey: FlashKey;
-    onSpellRequest: (request: SpellRequest) => void;
+    championName?: string; rune: boolean; item?: ItemSetApplication; spell?: SpellApplyOptions;
   };
   api: TierApi;
   selection: { championId: number; name: string; lane: Lane; tier?: number; isOp?: boolean };
@@ -642,7 +608,7 @@ export function ChampionBuild(props: BuildProps) {
   return <ChampionBuildScreen key={`${championId}:${lane}`} {...props} />;
 }
 
-function ChampionBuildScreen({ api, selection, lanes, tier, version, onBack, lcuApply }: BuildProps) {
+function ChampionBuildScreen({ api, selection, lanes, tier, version, onBack, lcuApply, onSkillOrder }: BuildProps) {
   const { championId, name } = selection;
   const [query, setQuery] = useState({ lane: selection.lane });
   const [result, setResult] = useState<{
@@ -758,22 +724,16 @@ function ChampionBuildScreen({ api, selection, lanes, tier, version, onBack, lcu
   const current = result?.query === query && result.api === api && result.requestKey === requestKey ? result : undefined;
   const cached = buildCache.peek<RiftBuild>(requestKey);
   const data = cached?.data ?? current?.data;
-  const championName = lcuApply?.item ? lcuApply.championName : undefined;
-  const itemSetRequest = useMemo(() => {
-    const itemSet = data && championName ? riftItemSet(data, championName) : undefined;
-    return itemSet && { championId, itemSet };
-  }, [data, championId, championName]);
+  const skillOrder = data && displayedSkillOrder(data);
+  useEffect(() => {
+    if (skillOrder) onSkillOrder?.(skillOrder);
+  }, [skillOrder, onSkillOrder]);
+  const itemSetName = lcuApply?.item ? lcuApply.championName ?? name : undefined;
+  const itemSet = useMemo(() => data && itemSetName ? riftItemSet(data, itemSetName) : undefined, [data, itemSetName]);
+  useItemSetApplication(championId, itemSet, lcuApply?.item);
   const spellRows = useMemo(() => data?.spells.slice().sort(
     (a, b) => (b.pickRate ?? -1) - (a.pickRate ?? -1),
   ), [data]);
-  const flashKey = lcuApply?.spell ? lcuApply.flashKey : undefined;
-  const spellRequest = useMemo<SpellRequest | undefined>(() => {
-    const ids = spellRows?.[0]?.ids;
-    if (!flashKey || ids?.length !== 2) return undefined;
-    const [first, second] = ids;
-    if (!first || !second || first === second || !ids.every(id => Number.isInteger(id) && id > 0)) return undefined;
-    return { championId, spellIds: [first, second], flashKey };
-  }, [championId, flashKey, spellRows]);
   const showSkeleton = !current && !data;
   // 오류 화면에서 다시 시도할 때 제목의 포커스를 복원한다.
   const hasData = !!data;
@@ -861,7 +821,7 @@ function ChampionBuildScreen({ api, selection, lanes, tier, version, onBack, lcu
     <TitleBar onHome={onBack} onBack={onBack} crumbs={[{ label: '소환사의 협곡', onClick: onBack }, name]} />
     {showSkeleton && <p className="build-sr-only" role="status">빌드를 불러오는 중입니다…</p>}
     <main className="app build-screen rift-screen" aria-labelledby="build-heading" aria-busy={!current || undefined}>
-      {lcuApply?.spell && <RuneApplication spellRequest={spellRequest} onSpellRequest={lcuApply.onSpellRequest} />}
+      {lcuApply?.spell && <SpellApplication championId={championId} spellIds={spellRows?.[0]?.ids} options={lcuApply.spell} />}
       {!data && !showSkeleton && header}
       {assets.result?.failed && (
         <div className="build-notice">
@@ -887,8 +847,7 @@ function ChampionBuildScreen({ api, selection, lanes, tier, version, onBack, lcu
           <aside className="build-detail-aside" aria-label="추천 룬" aria-hidden={showSkeleton || undefined}>
             {data && (assetsData || assets.result?.failed) ? <RuneSelector key={requestKey} build={data} data={assetsData}
               championId={championId}
-              pageName={lcuApply?.rune && lcuApply.championName ? `PoroL ${query.lane === 'bottom' ? 'ADC' : query.lane.toUpperCase()} ${lcuApply.championName}` : undefined}
-              itemSetRequest={itemSetRequest} /> : (
+              pageName={lcuApply?.rune && lcuApply.championName ? `PoroL ${query.lane === 'bottom' ? 'ADC' : query.lane.toUpperCase()} ${lcuApply.championName}` : undefined} /> : (
               <>
                 {!showSkeleton && <p className="build-sr-only" role="status">룬을 불러오는 중입니다…</p>}
                 <DetailSkeletonBox className="build-section rift-runes-placeholder" step={3} />

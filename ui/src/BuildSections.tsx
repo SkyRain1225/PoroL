@@ -52,12 +52,14 @@ function LeadSection({ title, children }: { title: string; children: ReactNode }
   </section>;
 }
 
-function SkillBuild({ skillPriority: basePriority, skillOrder: baseOrder, skillBuilds }:
-  Pick<MayhemBuild, 'skillPriority' | 'skillOrder'> & { skillBuilds?: SkillBuildOption[] }) {
+export function displayedSkillOrder(data: Pick<Sections, 'skillOrder' | 'skillBuilds'>) {
+  return data.skillBuilds?.[0]?.order ?? data.skillOrder;
+}
+
+function SkillBuild(data: Pick<Sections, 'skillPriority' | 'skillOrder' | 'skillBuilds'>) {
   // Only the most picked build is shown; skillBuilds is sorted by pick rate.
-  const chosen = skillBuilds?.[0];
-  const skillPriority = chosen?.priority ?? basePriority;
-  const skillOrder = chosen?.order ?? baseOrder;
+  const skillPriority = data.skillBuilds?.[0]?.priority ?? data.skillPriority;
+  const skillOrder = displayedSkillOrder(data);
   return <section className="build-section mayhem-skill-build">
     <div className="build-skill-head">
       <h2>스킬 빌드</h2>

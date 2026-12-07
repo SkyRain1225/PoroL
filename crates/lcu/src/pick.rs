@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GameKind {
     Rift,
@@ -25,6 +25,20 @@ pub struct ChampSelectPick {
     pub mode: GameKind,
     pub champion_id: u32,
     pub lane: Option<PickLane>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BenchChampion {
+    pub champion_id: i32,
+    pub is_priority: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChampSelectBench {
+    pub mode: GameKind,
+    pub champions: Vec<BenchChampion>,
 }
 
 #[derive(Deserialize)]
@@ -75,6 +89,10 @@ pub(super) struct ChampSelect {
     my_team: Vec<Player>,
     #[serde(default)]
     actions: Vec<Vec<Action>>,
+    #[serde(default)]
+    bench_enabled: bool,
+    #[serde(default)]
+    bench_champions: Vec<BenchChampion>,
 }
 
 #[derive(Deserialize)]
@@ -102,6 +120,17 @@ struct Player {
 }
 
 impl ChampSelect {
+    pub(super) fn bench(self, mode: GameKind) -> Option<ChampSelectBench> {
+        if self.bench_enabled && matches!(mode, GameKind::Aram | GameKind::Mayhem) {
+            Some(ChampSelectBench {
+                mode,
+                champions: self.bench_champions,
+            })
+        } else {
+            None
+        }
+    }
+
     pub(super) fn current_champion(&self) -> Option<u32> {
         self.selected_champion(self.local_player()?)
     }
@@ -156,20 +185,19 @@ impl ChampSelect {
     }
 }
 
-pub(super) fn parse_pick(
+pub(super) fn parse_session(
     status: reqwest::StatusCode,
     bytes: &[u8],
-    mode: GameKind,
-) -> crate::Result<Option<ChampSelectPick>> {
+) -> crate::Result<Option<ChampSelect>> {
     if status == reqwest::StatusCode::NOT_FOUND {
         return Ok(None);
     }
     if !status.is_success() {
         return Err(crate::LcuError::SessionUnavailable);
     }
-    let session: ChampSelect =
-        serde_json::from_slice(bytes).map_err(|_| crate::LcuError::SessionUnavailable)?;
-    Ok(session.pick(mode))
+    serde_json::from_slice(bytes)
+        .map(Some)
+        .map_err(|_| crate::LcuError::SessionUnavailable)
 }
 
 #[cfg(test)]
@@ -179,11 +207,59 @@ mod tests {
 
     #[test]
     fn missing_session_returns_none() {
-        assert_eq!(
-            parse_pick(reqwest::StatusCode::NOT_FOUND, b"", GameKind::Aram),
-            Ok(None)
+        assert!(
+            parse_session(reqwest::StatusCode::NOT_FOUND, b"")
+                .unwrap()
+                .is_none()
         );
-        assert!(parse_pick(reqwest::StatusCode::UNAUTHORIZED, b"", GameKind::Aram).is_err());
+        assert!(parse_session(reqwest::StatusCode::UNAUTHORIZED, b"").is_err());
+    }
+
+    #[test]
+    fn bench_keeps_session_order_even_without_a_pick() {
+        let fixture = br#"{
+            "localPlayerCellId": 1,
+            "myTeam": [{"cellId": 1, "championId": 0}],
+            "benchEnabled": true,
+            "benchChampions": [{"championId": 55, "isPriority": false},
+                               {"championId": 22, "isPriority": true}]
+        }"#;
+        for mode in [
+            GameKind::Aram,
+            GameKind::Mayhem,
+            GameKind::Rift,
+            GameKind::Arena,
+        ] {
+            let session = parse_session(reqwest::StatusCode::OK, fixture)
+                .unwrap()
+                .unwrap();
+            assert!(session.pick(mode).is_none());
+            let bench = session.bench(mode);
+            if matches!(mode, GameKind::Aram | GameKind::Mayhem) {
+                assert_eq!(
+                    serde_json::to_value(bench.unwrap()).unwrap(),
+                    json!({
+                        "mode": mode,
+                        "champions": [{"championId": 55, "isPriority": false},
+                                      {"championId": 22, "isPriority": true}]
+                    })
+                );
+            } else {
+                assert!(bench.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn missing_bench_fields_leave_the_bench_disabled() {
+        let fixture = br#"{"localPlayerCellId": 1, "myTeam": [{"cellId": 1, "championId": 22}]}"#;
+        let session = parse_session(reqwest::StatusCode::OK, fixture)
+            .unwrap()
+            .unwrap();
+        assert_eq!(session.pick(GameKind::Aram).unwrap().champion_id, 22);
+        assert!(!session.bench_enabled);
+        assert!(session.bench_champions.is_empty());
+        assert!(session.bench(GameKind::Aram).is_none());
     }
 
     #[test]

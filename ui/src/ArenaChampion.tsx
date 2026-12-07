@@ -1,6 +1,6 @@
-import { useCallback, useState, type CSSProperties, type ReactNode } from 'react';
-import type { GameData, ModeBuild, ModeChampion, ModeQuery, OpggMode, TierApi } from './api/tierApi';
-import { BuildAsset, useGameData } from './itemTooltip';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import type { GameData, ModeBuild, ModeChampion, ModeQuery, OpggMode, Skill, TierApi } from './api/tierApi';
+import { BuildAsset, catalogSpellIds, useGameData } from './itemTooltip';
 import { portraitUrl, recoverPortrait } from './portrait';
 import { ArenaAugmentGroups, ArenaTierBadge, AugmentTooltip, TierSortHeader, arenaPercent, arenaPlacement, winRateClassName } from './Arena';
 import { invalidateTierData, tierCacheKey, useCachedTierQuery } from './api/tierCache';
@@ -8,7 +8,9 @@ import { SkillOrderGrid, SkillOrderLine } from './SkillOrderGrid';
 import { Chevron, RuneSelector } from './ChampionBuild';
 import { ChampionDetailScreen, Section } from './ChampionDetailScreen';
 import { DetailBuildSkeleton, DetailSkeletonBox } from './Skeleton';
-import { BuildSections, RiftHeaderBuild } from './BuildSections';
+import { BuildSections, displayedSkillOrder, RiftHeaderBuild } from './BuildSections';
+import { modeItemSet, useItemSetApplication, type ItemSetApplication } from './itemSet';
+import { SpellApplication, type SpellApplyOptions } from './spellApply';
 import { opggItemIcons, opggSections, readBuildRows, readStat, statHeader, winRateHeader,
   type BuildCell, type BuildStat, type BuildTable } from './opggSections';
 
@@ -254,11 +256,14 @@ function aramRuneBuild(runes: ModeBuild['runes'], catalog: GameData) {
   return { runes: runePages, runePages, shardOptions };
 }
 
-export function ArenaChampion({ api, mode, selection, query, gameData, filters, onBack, onHome, onOpenChampion, champions }: {
+export function ArenaChampion({ api, mode, selection, query, gameData, filters, onBack, onHome, onOpenChampion, champions, spellApply, itemApply, onSkillOrder }: {
   api: TierApi; mode: OpggMode; selection: ModeChampion; query: ModeQuery;
   gameData?: GameData; filters: ReactNode; onBack: () => void; onHome?: () => void;
   onOpenChampion?: (champion: ModeChampion) => void;
   champions?: ModeChampion[];
+  spellApply?: SpellApplyOptions;
+  itemApply?: ItemSetApplication;
+  onSkillOrder?: (order: Skill[]) => void;
 }) {
   const catalog = useGameData(api, gameData).result?.data;
   const load = useCallback(() => api.modeBuild(mode, selection.key, query), [api, mode, selection.key, query]);
@@ -326,7 +331,18 @@ export function ArenaChampion({ api, mode, selection, query, gameData, filters, 
       </li>;
     })}</ul>
   </section>;
-  const sections = mode === 'aram' && data?.tables.length ? opggSections(data.tables) : undefined;
+  const tableSections = useMemo(() => data && opggSections(data.tables), [data]);
+  const skillOrder = champ?.id === selection.id && tableSections ? displayedSkillOrder(tableSections) : undefined;
+  useEffect(() => {
+    if (skillOrder) onSkillOrder?.(skillOrder);
+  }, [skillOrder, onSkillOrder]);
+  const sections = mode === 'aram' && data?.tables.length ? tableSections : undefined;
+  const itemSet = useMemo(() => {
+    if (!itemApply || !data || data.champion.id !== selection.id || !tableSections) return;
+    const prism = data.tables.find(table => table.title === '프리즘 아이템');
+    return modeItemSet(tableSections, data.champion.name, mode !== 'arena', opggItemIcons(prism, 9));
+  }, [itemApply, data, selection.id, tableSections, mode]);
+  useItemSetApplication(selection.id, itemSet, itemApply);
   const hasSidebar = !!aramRunes || !!teammates;
   const showSkeleton = result.loading && !data;
   const buildContent = data && <>
@@ -371,8 +387,10 @@ export function ArenaChampion({ api, mode, selection, query, gameData, filters, 
       </>}
     </> : undefined}>
     {filters}
+    {spellApply && mode === 'aram' && champ?.id === selection.id &&
+      <SpellApplication championId={selection.id} spellIds={catalogSpellIds(sections?.spells[0]?.assets, catalog?.spells)} options={spellApply} />}
     {mode === 'arena' && buildContent ? <>
-      {data && <RiftHeaderBuild data={opggSections(data.tables)} gameData={catalog} hideLeads />}
+      {tableSections && <RiftHeaderBuild data={tableSections} gameData={catalog} hideLeads />}
       <div className="rift-build-box arena-rift-build-box">{buildContent}</div>
     </> : buildContent || (showSkeleton && <DetailBuildSkeleton arena={mode === 'arena'} />)}
   </ChampionDetailScreen>;

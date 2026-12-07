@@ -129,6 +129,17 @@ function spellFilename(url: string) {
   return url.split(/[?#]/, 1)[0]?.split('/').pop()?.toLowerCase();
 }
 
+export function catalogSpellIds(assets?: ImageAsset[], spells?: GameData['spells']) {
+  if (assets?.length !== 2 || !spells) return undefined;
+  const entries = Object.entries(spells);
+  return assets.map(asset => {
+    const filename = spellFilename(asset.image_url);
+    // Localized names can be shared by different spells, including Mark variants.
+    const matches = filename ? entries.filter(([, spell]) => spellFilename(spell.icon) === filename) : [];
+    return matches.length === 1 ? Number(matches[0]?.[0]) : 0;
+  });
+}
+
 export function BuildAsset({ asset, items, spells, stats, compact = false }: {
   asset: ImageAsset; items?: GameData['items']; spells?: GameData['spells']; stats?: ReactNode; compact?: boolean;
 }) {
