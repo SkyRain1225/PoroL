@@ -5,7 +5,7 @@ use std::{
 
 use lcu::ready_check::{AutoAccept, Decision};
 use lcu::ws::Subscription;
-use lcu::{ChampSelectBench, ChampSelectPick, LcuClient, LcuCredentials, read_lockfile};
+use lcu::{ChampSelectBench, ChampSelectPick, LcuClient, LcuCredentials, PickLane, read_lockfile};
 use tauri::{AppHandle, Emitter, Listener, Manager};
 use tokio::{
     sync::{Notify, watch},
@@ -60,17 +60,37 @@ pub fn start(app: AppHandle) {
     // Tauri events are not buffered while the frontend is mounting.
     let handle = app.clone();
     let settings = app.state::<crate::AutoAcceptSettings>().subscribe();
-    app.once("lcu-listeners-ready", move |_| {
-        tauri::async_runtime::spawn(watch(handle, settings));
+    let (ready, mut reloaded) = watch::channel(());
+    tauri::async_runtime::spawn(async move {
+        if reloaded.changed().await.is_ok() {
+            watch(handle, settings, reloaded).await;
+        }
     });
+    // Later signals mean the webview reloaded and needs the current state again.
+    app.listen("lcu-listeners-ready", move |_| {
+        ready.send_replace(());
+    });
+}
+
+// Sent on every phase change, after any champ-select-end event from the same poll.
+fn report_phase(app: &AppHandle, last: &mut Option<String>, phase: Option<&str>) {
+    if last.as_deref() != phase {
+        let in_game = matches!(phase, Some("GameStart" | "InProgress" | "Reconnect"));
+        let _ = app.emit("lcu-in-game", in_game);
+        *last = phase.map(str::to_owned);
+    }
 }
 
 #[derive(Default)]
 struct Selection {
     active: bool,
     last: Option<ChampSelectPick>,
+    last_lane: Option<PickLane>,
     bench: Option<ChampSelectBench>,
+    locked: Option<bool>,
     unsupported: Option<(i32, String, i32)>,
+    // Pick already published before a reload; it must not auto-apply again.
+    replay: Option<ChampSelectPick>,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -78,9 +98,17 @@ struct PickEvent {
     #[serde(flatten)]
     pick: ChampSelectPick,
     revision: u32,
+    replay: bool,
 }
 
 impl Selection {
+    fn resend(&mut self) {
+        *self = Self {
+            replay: self.last.or(self.replay),
+            ..Self::default()
+        };
+    }
+
     fn update_bench(&mut self, app: &AppHandle, bench: Option<ChampSelectBench>) {
         if self.bench != bench && app.emit("lcu-bench", &bench).is_ok() {
             self.bench = bench;
@@ -90,6 +118,9 @@ impl Selection {
     fn end(&mut self, app: &AppHandle) {
         if self.active {
             let _ = app.emit("lcu-champ-select-end", ());
+        }
+        if self.locked == Some(true) {
+            let _ = app.emit("lcu-champ-select-locked", false);
         }
         *self = Self::default();
     }
@@ -110,7 +141,8 @@ impl Selection {
         }
         self.active = true;
         let game = client.gameflow().await?;
-        let Some(mode) = game.kind() else {
+        let mode = game.kind();
+        if mode.is_none() {
             self.update_bench(app, None);
             overlay.invalidate_pick();
             let (queue, mode, map) = game.queue_info();
@@ -119,23 +151,43 @@ impl Selection {
                 eprintln!("Unsupported LCU queue {queue}, gameMode {mode}, map {map}");
                 self.unsupported = Some(info);
             }
+        } else {
+            self.unsupported = None;
+        }
+        let (pick, bench, lane, locked, flash) = client.pick_and_bench(mode).await?;
+        if self.locked != Some(locked) && app.emit("lcu-champ-select-locked", locked).is_ok() {
+            self.locked = Some(locked);
+        }
+        if mode.is_none() {
             return Ok(());
-        };
-        self.unsupported = None;
-        let (pick, bench) = client.pick_and_bench(mode).await?;
+        }
         self.update_bench(app, bench);
+        // 자동 스펠이 바꾸기 전의 배치를 읽도록 픽보다 먼저 보낸다.
+        if let Some(flash) = flash {
+            let _ = app.emit("lcu-flash-key", flash);
+        }
         if let Some(pick) = pick {
             let revision = overlay.observe_pick(pick);
             if self.last != Some(pick) {
+                let replay = self.replay == Some(pick);
                 if app
-                    .emit("lcu-champ-select", PickEvent { pick, revision })
+                    .emit("lcu-champ-select", PickEvent { pick, revision, replay })
                     .is_ok()
                 {
                     self.last = Some(pick);
+                    self.replay = None;
                 }
             }
         } else {
             overlay.invalidate_pick();
+            // Once a pick is published, later lane swaps travel with the pick.
+            if let Some(lane) = lane
+                && self.last.is_none()
+                && self.last_lane != Some(lane)
+                && app.emit("lcu-champ-select-lane", lane).is_ok()
+            {
+                self.last_lane = Some(lane);
+            }
         }
         Ok(())
     }
@@ -211,13 +263,18 @@ async fn subscribe(credentials: LcuCredentials, updates: watch::Sender<bool>) {
     }
 }
 
-async fn watch(app: AppHandle, mut settings: watch::Receiver<AutoAccept>) {
+async fn watch(
+    app: AppHandle,
+    mut settings: watch::Receiver<AutoAccept>,
+    mut reloaded: watch::Receiver<()>,
+) {
     let install = app.state::<LolInstall>();
     let game_phase = app.state::<GamePhase>();
     let overlay = app.state::<Overlay>();
     let mut last_lockfile = None;
     let mut connection: Option<Connection> = None;
     let mut selection = Selection::default();
+    let mut reported_phase = None;
     let mut preference = app.state::<crate::autolaunch::Preference>().subscribe();
     if preference.wait_for(Option::is_some).await.is_err() {
         return;
@@ -226,6 +283,11 @@ async fn watch(app: AppHandle, mut settings: watch::Receiver<AutoAccept>) {
     let mut last_session = None;
     loop {
         let started = Instant::now();
+        if reloaded.has_changed().unwrap_or(false) {
+            reloaded.borrow_and_update();
+            selection.resend();
+            reported_phase = None;
+        }
         let lockfile = install.folder().join("lockfile");
         if last_lockfile.as_ref() != Some(&lockfile) {
             overlay.reset();
@@ -270,6 +332,7 @@ async fn watch(app: AppHandle, mut settings: watch::Receiver<AutoAccept>) {
                             overlay.invalidate_pick();
                             selection.update_bench(&app, None);
                         }
+                        report_phase(&app, &mut reported_phase, Some(&phase));
                         if let Ok(Some(remaining)) = c.poll_ready_check(&phase, &settings).await {
                             delay = remaining;
                         }
@@ -287,6 +350,7 @@ async fn watch(app: AppHandle, mut settings: watch::Receiver<AutoAccept>) {
             Ok(None) => {
                 overlay.reset();
                 selection.end(&app);
+                report_phase(&app, &mut reported_phase, None);
                 connection = None;
                 game_phase.record(started, Phase::Disconnected);
                 delay = Duration::from_secs(5);

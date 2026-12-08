@@ -55,7 +55,7 @@ export function BenchStrip({ bench, aramChampions, mayhemChampions, gameData, sw
     const observer = new ResizeObserver(() => {
       orbit?.cancel();
       orbit = element.animate(orbitKeyframes(element.offsetWidth, element.offsetHeight),
-        { pseudoElement: '::after', duration: 5000, iterations: Infinity });
+        { pseudoElement: '::after', duration: 6600, iterations: Infinity });
       orbit.startTime = 0;
       for (const animation of document.getAnimations()) {
         if ((animation as CSSAnimation).animationName === 'champ-select-sweep') animation.startTime = 0;

@@ -267,6 +267,24 @@ button:focus-visible {
   min-height: 0;
 }
 
+/* 페이지 전환: 본문만 움직이고, 그동안 스크롤바가 생기지 않게 자른다. */
+.tier-layout,
+.detail-layout {
+  overflow: clip;
+}
+
+.detail-layout > .app {
+  animation: page-in 200ms cubic-bezier(.22, 1, .36, 1) backwards;
+}
+
+@keyframes page-in {
+  from { opacity: 0; translate: 24px 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detail-layout > .app { animation: none; }
+}
+
 .tier-sidebar {
   position: relative;
   z-index: 5;
@@ -327,6 +345,26 @@ button:focus-visible {
   margin-top: auto;
   margin-bottom: -0.25rem;
   color: #9facc6;
+}
+
+/* 라이브 버튼이 있으면 그쪽이 아래로 미는 역할을 맡는다. */
+.tier-sidebar .tier-sidebar-live {
+  margin-top: auto;
+  color: #9facc6;
+}
+
+.tier-sidebar .tier-sidebar-live + .tier-sidebar-settings {
+  margin-top: 0;
+}
+
+.tier-sidebar-live circle {
+  fill: var(--accent);
+  stroke: none;
+}
+
+.tier-sidebar .tier-sidebar-live:hover,
+.tier-sidebar .tier-sidebar-live[aria-pressed='true'] {
+  color: #e9ecf1;
 }
 
 .tier-sidebar .tier-sidebar-settings:hover,
@@ -4337,19 +4375,19 @@ img[src]:not([data-img-ready]) {
 }
 
 /* 챔피언 선택 중: 상단바를 따라 빛이 왼쪽에서 오른쪽으로 흐른다. */
-html[data-champ-select] .title-bar {
+html[data-champ-select=""] .title-bar {
   position: relative;
 }
 
-html[data-champ-select] .title-bar::after {
+html[data-champ-select=""] .title-bar::after {
   content: '';
   position: absolute;
   inset: 0;
   pointer-events: none;
   background:
-    linear-gradient(to right, transparent, #29b9ff66 30%, #29b9ff 60%, #bfeaff 75%, transparent) bottom / 60% 0.125rem no-repeat,
+    linear-gradient(to right, transparent, #29b9ff22 18%, #29b9ff88 40%, #29b9ff 60%, #bfeaff 74%, #29b9ff66 88%, transparent) bottom / 60% 0.125rem no-repeat,
     radial-gradient(ellipse 36% 70% at 62% 100%, #29b9ff30, transparent) top / 60% 100% no-repeat;
-  animation: champ-select-sweep 2.5s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  animation: champ-select-sweep 3.3s cubic-bezier(0.42, 0.2, 0.58, 0.8) infinite;
 }
 
 /* 띠 너비가 60%라서 -150%는 왼쪽 바깥, 250%는 오른쪽 바깥이다. */
@@ -4359,11 +4397,32 @@ html[data-champ-select] .title-bar::after {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html[data-champ-select] .title-bar::after {
+  html[data-champ-select=""] .title-bar::after {
     animation: none;
     background: linear-gradient(#29b9ff, #29b9ff) bottom / 100% 0.125rem no-repeat;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 화면을 전환해 상단바가 다시 그려져도 확정 점등은 반복하지 않는다. */
+  html[data-champ-select="locked"]::after {
+    content: '';
+    position: fixed;
+    inset: calc(var(--title-bar-height) - 0.1875rem) 0 auto;
+    height: 0.125rem;
+    z-index: 1;
+    pointer-events: none;
+    background: #29b9ff;
+    box-shadow: 0 -1px 0.375rem #29b9ff66;
+    animation: champ-select-lock-flash 900ms ease-out 1 forwards;
+  }
+}
+
+@keyframes champ-select-lock-flash {
+  0%, 100% { opacity: 0; }
+  18% { opacity: 1; }
+}
+
 /* Windows 10은 테두리 없는 창의 좌우·아래에만 1px 선을 그려서 위쪽 선을 직접 맞춘다. */
 :root:not(.skill-overlay-window) body::before {
   content: '';
@@ -4930,3 +4989,15 @@ html[data-champ-select] .title-bar::after {
   block-size: 1.75rem;
   translate: 0 calc(var(--bench-height) + var(--bench-gap) + 0.75rem);
 }
+
+/* 사이드바 라이브 버튼: 픽이 없을 때의 대기 화면 */
+.live-page { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 70vh; text-align: center; }
+.live-page img { width: 7.5rem; height: 7.5rem; object-fit: contain; }
+.live-page h1 { margin: 4px 0 0; font-size: 15px; font-weight: 600; color: #e9ecf1; }
+.live-page p { margin: 0; font-size: 12px; color: #9facc6; }
+.live-page button { margin-top: 8px; padding: 6px 16px; border: 1px solid #212937; border-radius: 6px; background: #2a3549; color: #e9ecf1; font-size: 12px; font-weight: 600; cursor: pointer; }
+.live-page button:disabled { color: #9facc6; cursor: default; }
+.live-page button { display: inline-flex; align-items: center; gap: 6px; }
+.live-page button:disabled svg { animation: live-spin 0.8s linear infinite; }
+@keyframes live-spin { to { rotate: 1turn; } }
+@media (prefers-reduced-motion: reduce) { .live-page button:disabled svg { animation: none; } }

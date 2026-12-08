@@ -6,14 +6,14 @@ import type { MayhemChampionRow, ModeChampion, ModeQuery, OpggMode, ChampionCoun
 import { Arena, TierSortHeader, tierIcons } from './Arena';
 import { ArenaChampion } from './ArenaChampion';
 import { BenchStrip } from './BenchStrip';
-import { ChampionBuild } from './ChampionBuild';
+import { ChampionBuild, keepRunesOnReturn, resetRuneMemory } from './ChampionBuild';
 import { applyItemSetRequest, cancelItemSetApply, type ItemSetRequest } from './itemSet';
 import { applySpellRequest, cancelSpellApply, type FlashKey, type SpellRequest } from './spellApply';
 import { tauriTierApi } from './api/tauriTierApi';
 import { useLcuChampSelect, type LcuBench, type LcuPick } from './useLcuChampSelect';
 import { Mayhem } from './Mayhem';
 import { MayhemChampion } from './MayhemChampion';
-import { Sidebar, aramIconUrl } from './Sidebar';
+import { PickReturnContext, Sidebar, aramIconUrl } from './Sidebar';
 import type { TierMode } from './Sidebar';
 import { Skeleton, TierSkeleton } from './Skeleton';
 import { TitleBar } from './TitleBar';
@@ -38,6 +38,7 @@ import { loadTierData, peekTierData, tierCacheKey, useCachedTierQuery } from './
 import { tauriUpdater } from './update/updater';
 import { UpdateControl } from './update/UpdateControl';
 import type { Updater } from './update/updater';
+import waitingEmote from './assets/emote-waiting.png';
 
 type RiftLane = Exclude<Lane, 'aram'>;
 
@@ -532,9 +533,9 @@ const autoRuneKey = 'porol.autoRune';
 const autoLaunchKey = 'porol.autoLaunch';
 const autoItemKey = 'porol.autoItemSet';
 const autoSpellKey = 'porol.autoSpell';
-const overlayKey = 'porol.overlay';
-const skillOverlayKey = 'porol.skillOverlay';
-const autoAcceptKey = 'porol.autoAccept';
+const overlayKey = 'porol.overlay.v2';
+const skillOverlayKey = 'porol.skillOverlay.v2';
+const autoAcceptKey = 'porol.autoAccept.v2';
 const autoAcceptDelayKey = 'porol.autoAcceptDelay';
 const autoUpdateKey = 'porol.autoUpdateEnabled';
 const flashKeyStorageKey = 'porol.flashKey';
@@ -627,7 +628,7 @@ export function App({
   }>({ selection: null, trail: [] });
   const [mayhemSelection, setMayhemSelection] = useState<MayhemChampionRow | null>(null);
   const [augmentList, setAugmentList] = useState(false);
-  const [sidebarPage, setSidebarPage] = useState<'tiers' | 'settings' | 'team'>('tiers');
+  const [sidebarPage, setSidebarPage] = useState<'tiers' | 'settings' | 'team' | 'live'>('tiers');
   const settingsOpen = sidebarPage === 'settings';
   const teamOpen = sidebarPage === 'team';
   const [installStarted, setInstallStarted] = useState(false);
@@ -686,8 +687,8 @@ export function App({
     }
   }, [autoLaunch]);
   const [autoAccept, setAutoAccept] = useState(() => {
-    try { return window.localStorage.getItem(autoAcceptKey) === '1'; }
-    catch { return false; }
+    try { return window.localStorage.getItem(autoAcceptKey) !== '0'; }
+    catch { return true; }
   });
   const [autoAcceptDelay, setAutoAcceptDelay] = useState(() => {
     try {
@@ -719,18 +720,26 @@ export function App({
     cancelSpellApply();
   }, []);
   const [autoItem, toggleAutoItem] = useAutoApply(autoItemKey, cancelAutoItem, api);
-  const [autoSpell, toggleAutoSpell] = useAutoApply(autoSpellKey, cancelAutoSpell, api, false);
+  const [autoSpell, toggleAutoSpell] = useAutoApply(autoSpellKey, cancelAutoSpell, api);
   const [flashKey, setFlashKey] = useState<FlashKey>(() => {
     try { return window.localStorage.getItem(flashKeyStorageKey) === 'D' ? 'D' : 'F'; }
     catch { return 'F'; }
   });
+  // 점멸 위치는 처음 한 번만 픽창에서 읽는다. 저장된 값(감지·직접 선택)이 있으면 무시한다.
+  const detectFlashKey = useCallback((key: FlashKey) => {
+    try {
+      if (window.localStorage.getItem(flashKeyStorageKey) !== null) return;
+      window.localStorage.setItem(flashKeyStorageKey, key);
+    } catch { return; }
+    setFlashKey(key);
+  }, []);
   const activeLcuPick = useRef<LcuPick>();
   const [pendingPick, setPendingPick] = useState<LcuPick | null>(null);
   const [detailLcuPick, setDetailLcuPick] = useState<LcuPick | null>(null);
   const canAutoApply = api === tauriTierApi && '__TAURI_INTERNALS__' in window;
   const [skillOverlay, setSkillOverlay] = useState(() => {
-    try { return window.localStorage.getItem(skillOverlayKey) === '1'; }
-    catch { return false; }
+    try { return window.localStorage.getItem(skillOverlayKey) !== '0'; }
+    catch { return true; }
   });
   useEffect(() => {
     try { window.localStorage.setItem(skillOverlayKey, skillOverlay ? '1' : '0'); }
@@ -738,8 +747,8 @@ export function App({
   }, [skillOverlay]);
   // 오버레이 전체 스위치가 꺼져 있으면 개별 기능은 선택값만 남기고 표시하지 않는다.
   const [overlayEnabled, setOverlayEnabled] = useState(() => {
-    try { return window.localStorage.getItem(overlayKey) === '1'; }
-    catch { return false; }
+    try { return window.localStorage.getItem(overlayKey) !== '0'; }
+    catch { return true; }
   });
   useEffect(() => {
     try { window.localStorage.setItem(overlayKey, overlayEnabled ? '1' : '0'); }
@@ -777,8 +786,8 @@ export function App({
   const submitDetailSpell = useCallback((request: SpellRequest) => {
     if (activeLcuPick.current === detailLcuPick) submitSpellRequest(request);
   }, [detailLcuPick, submitSpellRequest]);
-  const itemApply = canAutoApply && detailLcuPick ? submitDetailItems : undefined;
-  const spellApply = canAutoApply && detailLcuPick ? { flashKey, onSpellRequest: submitDetailSpell } : undefined;
+  const itemApply = canAutoApply && detailLcuPick && !detailLcuPick.replay ? submitDetailItems : undefined;
+  const spellApply = canAutoApply && detailLcuPick && !detailLcuPick.replay ? { flashKey, onSpellRequest: submitDetailSpell } : undefined;
   const submitSkillOrder = useCallback((order: Skill[]) => {
     if (!canAutoApply || !detailLcuPick || activeLcuPick.current !== detailLcuPick) return;
     const { revision, championId, mode } = detailLcuPick;
@@ -813,12 +822,15 @@ export function App({
     mainLeft: number;
     mainTop: number;
   }>();
+  // 게임 중 상단바로 돌아갈 마지막 픽. 자동 적용에는 쓰지 않는다.
+  const gamePick = useRef<LcuPick>();
   const receivePick = useCallback((pick: LcuPick) => {
     if (activeLcuPick.current && canAutoApply) {
       cancelAutoItem();
       cancelAutoSpell();
     }
     activeLcuPick.current = pick;
+    resetRuneMemory();
     activeItemRequest.current = undefined;
     activeSpellRequest.current = undefined;
     setDetailLcuPick(null);
@@ -833,7 +845,9 @@ export function App({
     setPendingPick(pick);
   }, [canAutoApply, cancelAutoItem, cancelAutoSpell]);
   const endPick = useCallback(() => {
+    gamePick.current = activeLcuPick.current;
     activeLcuPick.current = undefined;
+    resetRuneMemory();
     activeItemRequest.current = undefined;
     activeSpellRequest.current = undefined;
     setDetailLcuPick(null);
@@ -848,7 +862,28 @@ export function App({
   const startPick = useCallback(() => {
     setSidebarPage(page => page === 'team' ? 'tiers' : page);
   }, []);
-  const { selecting: champSelecting, bench } = useLcuChampSelect(receivePick, endPick, startPick);
+  const leaveGame = useCallback(() => { gamePick.current = undefined; }, []);
+  const receiveLane = useCallback((lane: RiftLane) => {
+    if (activeLcuPick.current) return;
+    returnPosition.current = undefined;
+    setPendingPick(null);
+    setDetailLcuPick(null);
+    setBuildSelection(null);
+    setArenaNavigation({ selection: null, trail: [] });
+    setMayhemSelection(null);
+    setSidebarPage('tiers');
+    setMode('rift');
+    setRiftLane(lane);
+  }, []);
+  const { selecting: champSelecting, locked: champSelectLocked, bench, inGame, redetect } = useLcuChampSelect(
+    receivePick, endPick, startPick, leaveGame, receiveLane, detectFlashKey,
+  );
+  const [redetecting, setRedetecting] = useState(false);
+  useEffect(() => {
+    if (!redetecting) return;
+    const timer = window.setTimeout(() => setRedetecting(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [redetecting]);
   const [benchSwapping, setBenchSwapping] = useState(false);
   const [failedBench, setFailedBench] = useState<LcuBench | null>(null);
   const benchSwapPending = useRef(false);
@@ -866,8 +901,10 @@ export function App({
     }
   }
   useEffect(() => {
-    document.documentElement.toggleAttribute('data-champ-select', champSelecting);
-  }, [champSelecting]);
+    const root = document.documentElement;
+    if (champSelecting) root.setAttribute('data-champ-select', champSelectLocked ? 'locked' : '');
+    else root.removeAttribute('data-champ-select');
+  }, [champSelecting, champSelectLocked]);
 
   const loadMayhem = useCallback(() => api.mayhemChampions(), [api]);
   const { data: mayhemList } = useCachedTierQuery(tierCacheKey(api, 'opgg', 'mayhem', 'champion', undefined),
@@ -955,26 +992,31 @@ export function App({
   const closeBuild = useCallback(() => setBuildSelection(null), []);
 
   function openTeam() {
+    openPage('team');
+  }
+
+  function openPage(page: 'team' | 'live') {
     clearPendingPick();
     returnPosition.current = undefined;
     setBuildSelection(null);
     leaveArenaChampion();
     setMayhemSelection(null);
-    setSidebarPage('team');
+    setSidebarPage(page);
+    mainRef.current?.scrollTo({ left: 0, top: 0, behavior: 'instant' });
   }
 
   useLayoutEffect(() => {
     if (teamOpen) mainRef.current?.scrollTo({ left: 0, top: 0, behavior: 'instant' });
   }, [teamOpen]);
 
-  // 사이드바로 페이지가 바뀔 때만 살짝 페이드한다. 첫 화면과 상세에서 돌아올 때는 그대로 둔다.
+  // 사이드바로 페이지가 바뀔 때만 아래에서 살짝 떠오른다. 첫 화면과 상세에서 돌아올 때는 그대로 둔다.
   const pageKey = sidebarPage === 'tiers' ? mode : sidebarPage;
   const shownPage = useRef(pageKey);
   useLayoutEffect(() => {
     if (shownPage.current === pageKey) return;
     shownPage.current = pageKey;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    mainRef.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' });
+    mainRef.current?.animate([{ opacity: 0, translate: '0 8px' }, { opacity: 1, translate: '0 0' }], { duration: 160, easing: 'cubic-bezier(.22,1,.36,1)' });
   }, [pageKey]);
 
   useLayoutEffect(() => {
@@ -998,13 +1040,15 @@ export function App({
     mainRef.current?.scrollTo({ left: position.mainLeft, top: position.mainTop, behavior: 'instant' });
   }, [detailOpen]);
 
-  useEffect(() => {
-    if (!pendingPick || activeLcuPick.current !== pendingPick) return;
+  // 화면을 그리기 전에 빌드를 열어야 티어표가 스쳐 보이지 않는다.
+  useLayoutEffect(() => {
+    if (!pendingPick || (activeLcuPick.current !== pendingPick && gamePick.current !== pendingPick)) return;
+    const selectingPick = activeLcuPick.current === pendingPick;
     const { mode: target, championId } = pendingPick;
     if (target === 'rift') {
       const tierName = entries?.find(row => row.championId === championId)?.name;
       const name = gameData?.champions[championId]?.name ?? (tierName === `#${championId}` ? undefined : tierName);
-      setBuildSelection({ championId, name, lane: pendingPick.lane ?? riftLane, fromLcu: true });
+      setBuildSelection({ championId, name, lane: pendingPick.lane ?? riftLane, fromLcu: selectingPick });
     } else if (target === 'mayhem') {
       const row = mayhemList?.entries.find(row => row.championId === championId);
       if (!row || !mayhemList) return;
@@ -1015,7 +1059,7 @@ export function App({
       if (!row) return;
       setArenaNavigation({ selection: row, trail: [] });
     }
-    setDetailLcuPick(pendingPick);
+    setDetailLcuPick(selectingPick ? pendingPick : null);
     setPendingPick(null);
   }, [pendingPick, entries, gameData, riftLane, mayhemList, loadedList, opggMode]);
 
@@ -1096,10 +1140,39 @@ export function App({
 
   const shownBench = champSelecting ? bench : null;
 
+  const canReturnToPick = (champSelecting && activeLcuPick.current !== undefined)
+    || (inGame && gamePick.current !== undefined);
+
+  const shownPick = activeLcuPick.current ?? gamePick.current;
+  // 게임 중에는 detailLcuPick이 비어 있으므로 열린 챔피언으로 비교한다.
+  const shownId = buildSelection?.championId ?? mayhemSelection?.championId ?? arenaSelection?.id;
+  const viewingPick = detailOpen && shownPick !== undefined
+    && (activeLcuPick.current ? detailLcuPick === shownPick : shownId === shownPick.championId);
+
+  // receivePick과 달리 자동 적용을 취소·초기화하지 않고 화면만 되돌린다.
+  function returnToPick() {
+    const pick = activeLcuPick.current ?? gamePick.current;
+    if (!pick || viewingPick) return;
+    if (activeLcuPick.current) keepRunesOnReturn();
+    returnPosition.current = undefined;
+    setSidebarPage('tiers');
+    setBuildSelection(null);
+    setArenaNavigation({ selection: null, trail: [] });
+    setMayhemSelection(null);
+    setMode(pick.mode === 'mayhem' ? 'aram' : pick.mode);
+    if (pick.mode === 'aram' || pick.mode === 'mayhem') setAramTab(pick.mode);
+    if (pick.mode === 'rift' && pick.lane) setRiftLane(pick.lane);
+    setDetailLcuPick(null);
+    setPendingPick(pick);
+  }
+
   return (
-    <>
+    <PickReturnContext.Provider value={{
+      go: canReturnToPick ? returnToPick : () => openPage('live'),
+      current: viewingPick || sidebarPage === 'live',
+    }}>
     <span className="build-sr-only" role="status">{champSelecting ? '챔피언 선택 중' : ''}</span>
-    {!detailOpen && <TitleBar crumbs={settingsOpen ? ['설정'] : teamOpen ? ['팀 나누기'] : listCrumbs} />}
+    {!detailOpen && <TitleBar crumbs={settingsOpen ? ['설정'] : teamOpen ? ['팀 나누기'] : sidebarPage === 'live' ? ['실시간 픽'] : listCrumbs} />}
     {shownBench && mode === 'aram' && aramTab === shownBench.mode && sidebarPage === 'tiers' && !buildSelection && (
       <BenchStrip bench={shownBench} aramChampions={shownBench.mode === 'aram' ? loadedList?.entries : undefined}
         mayhemChampions={mayhemList?.entries} gameData={gameData} swapping={benchSwapping}
@@ -1235,6 +1308,20 @@ export function App({
           </div>
         </section>}
         <TeamBuilder api={api} active={teamOpen && !detailOpen} />
+        {sidebarPage === 'live' && <section className="live-page" aria-label="실시간 픽">
+          <img src={waitingEmote} alt="" width={120} height={120} decoding="async"
+            onError={({ currentTarget }) => { currentTarget.hidden = true; }} />
+          <h1>챔피언 선택을 감지 중이에요</h1>
+          <p>챔피언을 고르면 빌드가 바로 열려요.</p>
+          <button type="button" disabled={redetecting} onClick={() => { setRedetecting(true); redetect(); }}>
+            <svg viewBox="0 0 24 24" width={14} height={14} fill="none" stroke="currentColor" strokeWidth={2.4}
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
+              <path d="M21 3v5h-5" />
+            </svg>
+            {redetecting ? '확인 중…' : '다시 감지'}
+          </button>
+        </section>}
         {sidebarPage !== 'tiers' ? null : isArena ? modePanel : <>
         <h1 className="build-sr-only">{isMayhem ? '아수라장 티어표' : '챔피언 티어표'}</h1>
 
@@ -1338,14 +1425,14 @@ export function App({
         lcuApply={(autoRune || itemApply || spellApply) && buildSelection.fromLcu && api === tauriTierApi
           ? {
             championName: buildName && buildName !== `#${buildSelection.championId}` ? buildName : undefined,
-            rune: autoRune,
+            rune: autoRune && !detailLcuPick?.replay,
             item: detailLcuPick?.mode === 'rift' ? itemApply : undefined,
             spell: detailLcuPick?.mode === 'rift' ? spellApply : undefined,
           } : undefined}
         lanes={lanes} tier={tier} version={version} onBack={closeBuild} />
     )}
     </div>}
-    </>
+    </PickReturnContext.Provider>
   );
 }
 

@@ -297,6 +297,11 @@ function selectSecondaryRune(chosen: number[], row: readonly number[], id: numbe
 type RuneEdits = { primary?: number[]; secondary?: number[]; shardChoice?: number | number[] };
 
 let runeApplySeq = 0;
+// 상단바로 돌아온 화면은 이번 픽에서 이미 보낸 룬을 덮어쓰지 않는다.
+let runeSent = false;
+let runeSkipNext = false;
+export function resetRuneMemory() { runeSent = false; runeSkipNext = false; }
+export function keepRunesOnReturn() { runeSkipNext = runeSent; }
 function RuneApplication({ name, runes, championId }: {
   name?: string; runes?: RunePageData; championId?: number;
 }) {
@@ -322,11 +327,15 @@ function RuneApplication({ name, runes, championId }: {
     if (lastSent.current?.key === key) return;
     const attempt = { key };
     lastSent.current = attempt;
-    void invoke<string | null>('apply_rune_page', { ...request, seq: ++runeApplySeq }).then(removed => {
+    if (runeSkipNext) { runeSkipNext = false; return; }
+    runeSent = true;
+    const seq = ++runeApplySeq;
+    void invoke<string | null>('apply_rune_page', { ...request, seq }).then(removed => {
       if (!mounted.current || lastSent.current !== attempt) return;
       if (removed !== null) setNotice(`룬 페이지가 가득 차 '${removed}'을 지우고 적용했습니다`);
       else setNotice(previous => previous === '룬 페이지가 가득 차 적용 못함' ? '' : previous);
     }, (error: unknown) => {
+      if (seq === runeApplySeq) runeSent = false;
       if (error === 'Superseded') {
         if (lastSent.current === attempt) lastSent.current = undefined;
         return;
@@ -847,7 +856,7 @@ function ChampionBuildScreen({ api, selection, lanes, tier, version, onBack, lcu
           <aside className="build-detail-aside" aria-label="추천 룬" aria-hidden={showSkeleton || undefined}>
             {data && (assetsData || assets.result?.failed) ? <RuneSelector key={requestKey} build={data} data={assetsData}
               championId={championId}
-              pageName={lcuApply?.rune && lcuApply.championName ? `PoroL ${query.lane === 'bottom' ? 'ADC' : query.lane.toUpperCase()} ${lcuApply.championName}` : undefined} /> : (
+              pageName={lcuApply?.rune && lcuApply.championName ? `PoroL ${query.lane === 'bottom' ? 'ADC' : query.lane === 'support' ? 'SUP' : query.lane === 'jungle' ? 'JUG' : query.lane.toUpperCase()} ${lcuApply.championName}` : undefined} /> : (
               <>
                 {!showSkeleton && <p className="build-sr-only" role="status">룬을 불러오는 중입니다…</p>}
                 <DetailSkeletonBox className="build-section rift-runes-placeholder" step={3} />

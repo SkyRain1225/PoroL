@@ -15,6 +15,7 @@ import { loadTierData, peekTierData, tierCacheKey, useCachedTierQuery } from './
 import { MayhemAugment } from './Mayhem';
 import { portraitUrl, recoverPortrait } from './portrait';
 import { DetailSkeletonBox, Skeleton, TierSkeleton } from './Skeleton';
+import emptyEmote from './assets/emote-empty.png';
 
 export const tierIcons: Record<number, string> = { 1: tier1, 2: tier2, 3: tier3, 4: tier4, 5: tier5 };
 
@@ -414,7 +415,6 @@ function highlightAugmentDescription(detail: string): ReactNode[] {
   return parts;
 }
 
-const emptyEmote = 'https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/assets/loadouts/summoneremotes/champions/blitzcrank/blitzcrank_sad_confused_inventory.png';
 
 export function AugmentEmpty({ message = '조건에 맞는 증강체가 없습니다.', className }: { message?: string; className?: string }) {
   return <div className={className ? `augment-empty ${className}` : 'augment-empty'} role="status">

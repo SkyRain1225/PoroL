@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react';
 import riftIcon from './assets/modes/rift.png';
 import aramIcon from './assets/modes/aram.png';
 import arenaIcon from './assets/modes/arena.png';
@@ -13,6 +14,9 @@ const modes = [
 
 export const aramIconUrl = aramIcon;
 
+/** 챔프 선택·게임 중에만 값이 있다. current는 이미 내 픽 빌드를 보는 중. */
+export const PickReturnContext = createContext<{ go: () => void; current: boolean } | null>(null);
+
 export function Sidebar({ mode, aramDisabled, onModeChange, team = false, onTeam, settings = false, onSettings }: {
   mode: TierMode;
   aramDisabled: boolean;
@@ -22,6 +26,7 @@ export function Sidebar({ mode, aramDisabled, onModeChange, team = false, onTeam
   settings?: boolean;
   onSettings: () => void;
 }) {
+  const live = useContext(PickReturnContext);
   return (
     <div className="tier-sidebar" role="group" aria-label="게임 모드 선택">
       {modes.map(({ id, label, icon }) => (
@@ -29,7 +34,7 @@ export function Sidebar({ mode, aramDisabled, onModeChange, team = false, onTeam
           key={id}
           type="button"
           aria-label={label}
-          aria-pressed={!team && !settings && mode === id}
+          aria-pressed={!live?.current && !team && !settings && mode === id}
           disabled={id === 'aram' && aramDisabled}
           onClick={() => onModeChange(id)}
         >
@@ -41,6 +46,16 @@ export function Sidebar({ mode, aramDisabled, onModeChange, team = false, onTeam
         <img src={teamIcon} alt="" width={28} height={28} draggable={false} />
         <span className="tier-sidebar-tip" aria-hidden="true">팀 나누기</span>
       </button>
+      {live && (
+        <button type="button" className="tier-sidebar-live" aria-label="실시간 픽" aria-pressed={live.current} onClick={live.go}>
+          <svg viewBox="2 2 20 20" width="28" height="28" aria-hidden="true" fill="none" stroke="currentColor"
+            strokeWidth="1.5" strokeLinecap="round">
+            <path d="M8.5 8.5a5 5 0 0 0 0 7m7-7a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8m12.8-12.8a9 9 0 0 1 0 12.8" />
+            <circle cx="12" cy="12" r="2.25" />
+          </svg>
+          <span className="tier-sidebar-tip" aria-hidden="true">실시간 픽</span>
+        </button>
+      )}
       <button type="button" className="tier-sidebar-settings" aria-label="설정" aria-pressed={!team && settings} onClick={onSettings}>
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor"
           strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">

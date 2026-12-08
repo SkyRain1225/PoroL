@@ -195,11 +195,27 @@ impl LcuClient {
 
     pub async fn pick_and_bench(
         &self,
-        mode: GameKind,
-    ) -> Result<(Option<ChampSelectPick>, Option<ChampSelectBench>)> {
+        mode: Option<GameKind>,
+    ) -> Result<(
+        Option<ChampSelectPick>,
+        Option<ChampSelectBench>,
+        Option<PickLane>,
+        bool,
+        Option<&'static str>,
+    )> {
         Ok(match self.selection_session().await? {
-            Some(session) => (session.pick(mode), session.bench(mode)),
-            None => (None, None),
+            Some(session) => {
+                let locked = session.pick_locked();
+                let flash = session.flash_key();
+                match mode {
+                    Some(mode) => {
+                        let lane = session.assigned_lane(mode);
+                        (session.pick(mode), session.bench(mode), lane, locked, flash)
+                    }
+                    None => (None, None, None, locked, None),
+                }
+            }
+            None => (None, None, None, false, None),
         })
     }
 
