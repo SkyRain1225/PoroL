@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { ModeBuild, ModeList, RiftBuild, RiftSynergyGroup, ChampionCounters, GameData, PatchVersion, TierApi, TierEntry } from './tierApi';
 import type { ArenaChampionAugment, MayhemAugment, MayhemBuild, MayhemBuildRow, MayhemChampionRow, MayhemList } from './tierApi';
+import type { TeamLobby } from './tierApi';
 
 type MayhemBuildResponseRow = MayhemBuildRow | MayhemBuildRow['assets'];
 type OptionalMayhemBuildField = 'starterItems' | 'boots' | 'lastItems' | 'skillPriority' | 'skillOrder';
@@ -17,6 +18,9 @@ function riftBuildDefaults(build: RiftBuild): RiftBuild {
 }
 
 export const tauriTierApi: TierApi = {
+  teamLobby() {
+    return invoke<TeamLobby>('team_lobby');
+  },
   modeList(mode, query) {
     return invoke<ModeList>(mode + '_champions', { query });
   },

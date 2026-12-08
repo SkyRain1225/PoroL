@@ -4,6 +4,7 @@ mod apply_queue;
 mod credentials;
 pub mod item_sets;
 pub mod live_client;
+pub mod lobby;
 mod pick;
 pub mod ready_check;
 pub mod runes;
@@ -46,6 +47,8 @@ pub enum LcuError {
     DuplicateCredential,
     #[error("could not configure the loopback LCU client")]
     ClientSetup,
+    #[error("could not connect to the loopback LCU client")]
+    ClientUnavailable,
     #[error("could not read the LCU session")]
     SessionUnavailable,
 }
@@ -122,7 +125,13 @@ impl LcuClient {
         self.http
             .execute(request)
             .await
-            .map_err(|_| LcuError::SessionUnavailable)
+            .map_err(|error| {
+                if error.is_connect() {
+                    LcuError::ClientUnavailable
+                } else {
+                    LcuError::SessionUnavailable
+                }
+            })
     }
 
     async fn get(&self, path: &str) -> Result<reqwest::Response> {

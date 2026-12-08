@@ -1,6 +1,7 @@
 import riftIcon from './assets/modes/rift.png';
 import aramIcon from './assets/modes/aram.png';
 import arenaIcon from './assets/modes/arena.png';
+import teamIcon from './assets/team/team.png';
 
 export type TierMode = 'rift' | 'aram' | 'arena';
 
@@ -12,10 +13,12 @@ const modes = [
 
 export const aramIconUrl = aramIcon;
 
-export function Sidebar({ mode, aramDisabled, onModeChange, settings = false, onSettings }: {
+export function Sidebar({ mode, aramDisabled, onModeChange, team = false, onTeam, settings = false, onSettings }: {
   mode: TierMode;
   aramDisabled: boolean;
   onModeChange: (mode: TierMode) => void;
+  team?: boolean;
+  onTeam: () => void;
   settings?: boolean;
   onSettings: () => void;
 }) {
@@ -26,7 +29,7 @@ export function Sidebar({ mode, aramDisabled, onModeChange, settings = false, on
           key={id}
           type="button"
           aria-label={label}
-          aria-pressed={!settings && mode === id}
+          aria-pressed={!team && !settings && mode === id}
           disabled={id === 'aram' && aramDisabled}
           onClick={() => onModeChange(id)}
         >
@@ -34,7 +37,11 @@ export function Sidebar({ mode, aramDisabled, onModeChange, settings = false, on
           <span className="tier-sidebar-tip" aria-hidden="true">{label}</span>
         </button>
       ))}
-      <button type="button" className="tier-sidebar-settings" aria-label="설정" aria-pressed={settings} onClick={onSettings}>
+      <button type="button" aria-label="팀 나누기" aria-pressed={team} onClick={onTeam}>
+        <img src={teamIcon} alt="" width={28} height={28} draggable={false} />
+        <span className="tier-sidebar-tip" aria-hidden="true">팀 나누기</span>
+      </button>
+      <button type="button" className="tier-sidebar-settings" aria-label="설정" aria-pressed={!team && settings} onClick={onSettings}>
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor"
           strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
           <circle cx="12" cy="12" r="3" />

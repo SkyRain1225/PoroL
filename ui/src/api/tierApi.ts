@@ -1,3 +1,5 @@
+import type { TeamTier } from '../teamShuffle';
+
 export type Lane = 'top' | 'jungle' | 'mid' | 'bottom' | 'support' | 'aram';
 
 export interface PatchVersion {
@@ -186,7 +188,21 @@ export interface ArenaChampionAugment {
   pickRate: number;
 }
 
+export interface TeamParticipant {
+  id: string;
+  teamId: 100 | 200 | 300;
+  gameName: string | null;
+  tagLine: string | null;
+  profileIconId: number | null;
+  tier: TeamTier;
+}
+
+export type TeamLobby =
+  | { status: 'offline' | 'noLobby' }
+  | { status: 'ready'; participants: TeamParticipant[] };
+
 export interface TierApi {
+  teamLobby(): Promise<TeamLobby>;
   modeList(mode: OpggMode, query: ModeQuery): Promise<ModeList>;
   modeBuild(mode: OpggMode, key: string, query: ModeQuery): Promise<ModeBuild>;
   arenaAugments(championId: number): Promise<ArenaChampionAugment[]>;

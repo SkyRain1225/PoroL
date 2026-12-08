@@ -14,7 +14,7 @@ export interface LcuBench {
   champions: { championId: number; isPriority: boolean }[];
 }
 
-export function useLcuChampSelect(onPick: (pick: LcuPick) => void, onEnd: () => void) {
+export function useLcuChampSelect(onPick: (pick: LcuPick) => void, onEnd: () => void, onStart: () => void) {
   const [selecting, setSelecting] = useState(false);
   const [bench, setBench] = useState<LcuBench | null>(null);
   useEffect(() => {
@@ -24,7 +24,9 @@ export function useLcuChampSelect(onPick: (pick: LcuPick) => void, onEnd: () => 
     const listeners: UnlistenFn[] = [];
     async function subscribe() {
       const startListener = await listen('lcu-champ-select-start', () => {
-        if (active) setSelecting(true);
+        if (!active) return;
+        setSelecting(true);
+        onStart();
       });
       if (!active) return startListener();
       listeners.push(startListener);
@@ -56,6 +58,6 @@ export function useLcuChampSelect(onPick: (pick: LcuPick) => void, onEnd: () => 
       active = false;
       for (const unlisten of listeners) unlisten();
     };
-  }, [onPick, onEnd]);
+  }, [onPick, onEnd, onStart]);
   return { selecting, bench };
 }

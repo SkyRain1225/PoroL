@@ -17,6 +17,7 @@ import { Sidebar, aramIconUrl } from './Sidebar';
 import type { TierMode } from './Sidebar';
 import { Skeleton, TierSkeleton } from './Skeleton';
 import { TitleBar } from './TitleBar';
+import { TeamBuilder } from './TeamBuilder';
 import bottomIcon from './assets/lanes/bottom.svg';
 import jungleIcon from './assets/lanes/jungle.svg';
 import midIcon from './assets/lanes/middle.svg';
@@ -626,7 +627,9 @@ export function App({
   }>({ selection: null, trail: [] });
   const [mayhemSelection, setMayhemSelection] = useState<MayhemChampionRow | null>(null);
   const [augmentList, setAugmentList] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sidebarPage, setSidebarPage] = useState<'tiers' | 'settings' | 'team'>('tiers');
+  const settingsOpen = sidebarPage === 'settings';
+  const teamOpen = sidebarPage === 'team';
   const [installStarted, setInstallStarted] = useState(false);
   const autoInstallInProgress = useRef(false);
   const onInstallStart = useCallback(() => {
@@ -820,7 +823,7 @@ export function App({
     activeSpellRequest.current = undefined;
     setDetailLcuPick(null);
     returnPosition.current = undefined;
-    setSettingsOpen(false);
+    setSidebarPage('tiers');
     setBuildSelection(null);
     setArenaNavigation({ selection: null, trail: [] });
     setMayhemSelection(null);
@@ -842,7 +845,10 @@ export function App({
     setPendingPick(null);
     setBuildSelection(current => current?.fromLcu ? { ...current, fromLcu: false } : current);
   }, [canAutoApply, cancelAutoItem, cancelAutoSpell]);
-  const { selecting: champSelecting, bench } = useLcuChampSelect(receivePick, endPick);
+  const startPick = useCallback(() => {
+    setSidebarPage(page => page === 'team' ? 'tiers' : page);
+  }, []);
+  const { selecting: champSelecting, bench } = useLcuChampSelect(receivePick, endPick, startPick);
   const [benchSwapping, setBenchSwapping] = useState(false);
   const [failedBench, setFailedBench] = useState<LcuBench | null>(null);
   const benchSwapPending = useRef(false);
@@ -947,6 +953,19 @@ export function App({
   }, []);
 
   const closeBuild = useCallback(() => setBuildSelection(null), []);
+
+  function openTeam() {
+    clearPendingPick();
+    returnPosition.current = undefined;
+    setBuildSelection(null);
+    leaveArenaChampion();
+    setMayhemSelection(null);
+    setSidebarPage('team');
+  }
+
+  useLayoutEffect(() => {
+    if (teamOpen) mainRef.current?.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+  }, [teamOpen]);
 
   useLayoutEffect(() => {
     if (detailOpen) {
@@ -1070,20 +1089,21 @@ export function App({
   return (
     <>
     <span className="build-sr-only" role="status">{champSelecting ? '챔피언 선택 중' : ''}</span>
-    {!detailOpen && <TitleBar crumbs={settingsOpen ? ['설정'] : listCrumbs} />}
-    {shownBench && mode === 'aram' && aramTab === shownBench.mode && !settingsOpen && !buildSelection && (
+    {!detailOpen && <TitleBar crumbs={settingsOpen ? ['설정'] : teamOpen ? ['팀 나누기'] : listCrumbs} />}
+    {shownBench && mode === 'aram' && aramTab === shownBench.mode && sidebarPage === 'tiers' && !buildSelection && (
       <BenchStrip bench={shownBench} aramChampions={shownBench.mode === 'aram' ? loadedList?.entries : undefined}
         mayhemChampions={mayhemList?.entries} gameData={gameData} swapping={benchSwapping}
         failed={failedBench === shownBench} onSwap={swapBench} />
     )}
     <div className="tier-layout" hidden={detailOpen}>
       {!detailOpen && (
-        <Sidebar mode={mode} aramDisabled={false} settings={settingsOpen} onSettings={() => { clearPendingPick(); setSettingsOpen(true); }}
-          onModeChange={next => { clearPendingPick(); setSettingsOpen(false); setMode(next); }} />
+        <Sidebar mode={mode} aramDisabled={false} team={teamOpen} onTeam={openTeam}
+          settings={settingsOpen} onSettings={() => { clearPendingPick(); setSidebarPage('settings'); }}
+          onModeChange={next => { clearPendingPick(); setSidebarPage('tiers'); setMode(next); }} />
       )}
       <main
         ref={mainRef}
-        className="app"
+        className={teamOpen ? 'app team-page' : 'app'}
         onScroll={(event) => setShowScrollTop(event.currentTarget.scrollTop > 300)}
       >
         {(settingsOpen || installStarted) && <section hidden={!settingsOpen} className="settings-page" aria-label="설정">
@@ -1204,7 +1224,8 @@ export function App({
             </div>
           </div>
         </section>}
-        {settingsOpen ? null : isArena ? modePanel : <>
+        <TeamBuilder api={api} active={teamOpen && !detailOpen} />
+        {sidebarPage !== 'tiers' ? null : isArena ? modePanel : <>
         <h1 className="build-sr-only">{isMayhem ? '아수라장 티어표' : '챔피언 티어표'}</h1>
 
         {mode === 'rift' && <div className="tier-toolbar">
@@ -1266,7 +1287,7 @@ export function App({
         </section>
         </>}
         </>}
-        {showScrollTop && (
+        {showScrollTop && !teamOpen && (
           <button
             type="button"
             className="scroll-top"
@@ -1281,16 +1302,16 @@ export function App({
       </main>
     </div>
     {detailOpen && <div className="detail-layout">
-    <Sidebar mode={mode} aramDisabled={false} onSettings={() => {
+    <Sidebar mode={mode} aramDisabled={false} onTeam={openTeam} onSettings={() => {
       setBuildSelection(null);
       leaveArenaChampion();
       setMayhemSelection(null);
-      setSettingsOpen(true);
+      setSidebarPage('settings');
     }} onModeChange={(next) => {
       setBuildSelection(null);
       leaveArenaChampion();
       setMayhemSelection(null);
-      setSettingsOpen(false);
+      setSidebarPage('tiers');
       setMode(next);
     }} />
     {arenaSelection && <ArenaChampion mode={opggMode} query={effectiveQuery} filters={opggMode === 'arena' || opggMode === 'aram' ? null : modeFilters} api={api} selection={arenaSelection} gameData={gameData} onBack={closeArenaChampion} onHome={leaveArenaChampion} onOpenChampion={openArenaTeammate} champions={modeList.data?.entries}

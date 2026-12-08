@@ -28,6 +28,36 @@ use tauri::{AppHandle, Manager, State};
 use lol_install::LolInstall;
 
 type AutoAcceptSettings = tokio::sync::watch::Sender<lcu::ready_check::AutoAccept>;
+type LobbyState = tokio::sync::Mutex<lcu::lobby::LobbyReader>;
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+enum TeamLobby {
+    Offline,
+    NoLobby,
+    Ready { participants: Vec<lcu::lobby::Participant> },
+}
+
+#[tauri::command]
+async fn team_lobby(
+    install: State<'_, LolInstall>,
+    lobby: State<'_, LobbyState>,
+) -> Result<TeamLobby, &'static str> {
+    let mut reader = lobby.lock().await;
+    let unavailable = |_| "사용자 설정 방을 확인하지 못했습니다.";
+    let Some(credentials) =
+        lcu::read_lockfile(&install.folder().join("lockfile")).map_err(unavailable)?
+    else {
+        return Ok(TeamLobby::Offline);
+    };
+    let client = lcu::LcuClient::new(credentials).map_err(unavailable)?;
+    match reader.read(&client).await {
+        Ok(Some(participants)) => Ok(TeamLobby::Ready { participants }),
+        Ok(None) => Ok(TeamLobby::NoLobby),
+        Err(lcu::LcuError::ClientUnavailable) => Ok(TeamLobby::Offline),
+        Err(error) => Err(unavailable(error)),
+    }
+}
 
 #[tauri::command]
 fn set_auto_accept(enabled: bool, delay_secs: i64, state: State<'_, AutoAcceptSettings>) {
@@ -594,6 +624,7 @@ pub fn run() -> tauri::Result<()> {
         .manage(lcu_watch::GamePhase::default())
         .manage(skill_overlay::Overlay::default())
         .manage(AutoAcceptSettings::default())
+        .manage(LobbyState::default())
         .manage(RuneApplier::default())
         .manage(ItemSetApplier::default())
         .manage(SpellApplier::default())
@@ -677,6 +708,7 @@ pub fn run() -> tauri::Result<()> {
             autolaunch::set_auto_launch,
             set_auto_accept,
             bench_swap,
+            team_lobby,
             skill_overlay::set_skill_overlay_enabled,
             skill_overlay::set_skill_overlay_order,
             apply_rune_page,

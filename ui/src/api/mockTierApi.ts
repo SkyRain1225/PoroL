@@ -257,6 +257,9 @@ const mayhemNeedles = {
 } satisfies MayhemAugment;
 
 export const mockTierApi: TierApi = {
+  async teamLobby() {
+    return { status: 'offline' };
+  },
   async modeList(mode, query) {
     return { entries: mode === 'arena' ? arenaChampions : modeChampions, patch: query.patch ?? '16.23', versions: ['16.23', '16.22'] };
   },
