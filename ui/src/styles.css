@@ -4529,23 +4529,13 @@ html[data-champ-select] .title-bar::after {
 }
 
 .team-slot-empty {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  min-block-size: var(--team-row-height);
-  padding-inline: 0.625rem;
+  display: grid;
+  place-items: center;
+  min-block-size: calc(var(--team-row-height) - 0.5rem);
+  margin: 0.25rem;
+  border: 1px dashed #2f3c56;
+  border-radius: 0.5rem;
   color: var(--muted);
-}
-
-.team-slot-empty span {
-  inline-size: 3rem;
-  block-size: 3rem;
-  border: 1px dashed #2a3549;
-  border-radius: 50%;
-}
-
-.team-slot-empty:not(:first-child) {
-  box-shadow: 0 -1px #2a3549;
 }
 
 .team-column:has(.team-player-moving) {

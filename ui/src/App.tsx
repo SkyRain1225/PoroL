@@ -967,6 +967,16 @@ export function App({
     if (teamOpen) mainRef.current?.scrollTo({ left: 0, top: 0, behavior: 'instant' });
   }, [teamOpen]);
 
+  // 사이드바로 페이지가 바뀔 때만 살짝 페이드한다. 첫 화면과 상세에서 돌아올 때는 그대로 둔다.
+  const pageKey = sidebarPage === 'tiers' ? mode : sidebarPage;
+  const shownPage = useRef(pageKey);
+  useLayoutEffect(() => {
+    if (shownPage.current === pageKey) return;
+    shownPage.current = pageKey;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    mainRef.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' });
+  }, [pageKey]);
+
   useLayoutEffect(() => {
     if (detailOpen) {
       // 상세는 목록과 같은 스크롤 상자에 그려지므로 목록 위치가 남지 않게 맨 위에서 시작한다.

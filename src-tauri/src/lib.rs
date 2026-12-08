@@ -596,6 +596,21 @@ pub fn run() -> tauri::Result<()> {
     let startup = autolaunch::instance_lock_file("startup.lock")?;
     #[cfg(windows)]
     startup.lock()?;
+    #[cfg(windows)]
+    let confirmation = if std::env::var_os("POROL_RESTORED_APP").is_some() {
+        None
+    } else {
+        use poro_update::transaction::{Installation, Startup};
+        let exe = std::env::current_exe()?;
+        match Installation::new(&exe).startup()? {
+            Startup::Recover => {
+                poro_update::request_recovery(&exe)?;
+                return Ok(());
+            }
+            Startup::Candidate(owner) => Some(std::sync::Arc::new(Mutex::new(Some(owner)))),
+            Startup::Normal => None,
+        }
+    };
     let lolps_sources = match LolpsTierSource::new() {
         Ok(source) => Some(LolpsSources {
             counters: LolpsCounters::new(&source),
@@ -607,6 +622,8 @@ pub fn run() -> tauri::Result<()> {
         }
     };
 
+    #[cfg(windows)]
+    let mut trial_ready = false;
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if !args.iter().skip(1).any(|arg| arg == autolaunch::BACKGROUND) {
@@ -736,5 +753,34 @@ pub fn run() -> tauri::Result<()> {
             mayhem_champion_augments,
             game_data::game_data
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())?
+        .run(move |_, _event| {
+            #[cfg(windows)]
+            if let Some(state) = &confirmation {
+                match _event {
+                    tauri::RunEvent::Ready => {
+                        trial_ready = true;
+                        let state = state.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_secs(3));
+                            confirm_update(&state);
+                        });
+                    }
+                    tauri::RunEvent::Exit if trial_ready => confirm_update(state),
+                    _ => (),
+                }
+            }
+        });
+    Ok(())
+}
+
+#[cfg(windows)]
+fn confirm_update(state: &Mutex<Option<poro_update::transaction::Confirmation>>) {
+    let mut owner = state.lock().unwrap();
+    if let Some(trial) = owner.as_ref() {
+        match trial.confirm() {
+            Ok(()) => *owner = None,
+            Err(e) => eprintln!("update confirmation: {e}"),
+        }
+    }
 }

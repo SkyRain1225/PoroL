@@ -28,25 +28,8 @@ const modeLabels = [
   ['balanced', '티어 균형'],
 ] as const;
 
-const demoParticipants: TeamParticipant[] | null = import.meta.env.DEV
-  ? ([
-    ['새벽망토', 'diamond'], ['북극여우', 'gold'], ['돌담수호자', 'platinum'],
-    ['구름우체부', 'silver'], ['달빛등대', 'emerald'], ['모래나침반', 'master'],
-    ['버섯정찰대', 'platinum'], ['파도수집가', 'gold'], ['별빛책방', 'unranked'],
-    ['풀잎연금술사', 'bronze'], ['귤빛망원경', 'iron'], ['서리종달새', 'challenger'],
-  ] as const).map(([gameName, tier], index) => ({
-    id: `demo:${index}`,
-    teamId: index < 5 ? 100 : index < maxPlayers ? 200 : 300,
-    gameName,
-    tagLine: 'DEMO',
-    profileIconId: index + 1,
-    tier,
-  }))
-  : null;
-
 function lobbyParticipants(lobby: TeamLobby | null) {
-  if (lobby?.status === 'ready') return lobby.participants;
-  return lobby ? demoParticipants : null;
+  return lobby?.status === 'ready' ? lobby.participants : null;
 }
 
 function rosterKey(participants: TeamParticipant[]) {
@@ -107,7 +90,7 @@ function TeamColumn({ color, label, players, liftedId }: {
           </div>
         ))}
         {Array.from({ length: Math.max(0, maxTeamSize - players.length) }, (_, index) => (
-          <div className="team-slot-empty" key={`empty-${index}`}><span aria-hidden="true" />빈 자리</div>
+          <div className="team-slot-empty" key={`empty-${index}`}>빈 자리</div>
         ))}
       </div>
     </section>
@@ -479,8 +462,6 @@ export function TeamBuilder({ api, active }: { api: TierApi; active: boolean }) 
     };
   }, [active, api]);
 
-  const usingDemo = !failed && demoParticipants !== null
-    && (view.lobby?.status === 'offline' || view.lobby?.status === 'noLobby');
   const roster = failed && view.lobby?.status !== 'ready' ? null : lobbyParticipants(view.lobby);
   const players = roster ?? [];
   const participants = new Map(players.map(player => [player.id, player]));

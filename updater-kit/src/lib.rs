@@ -10,13 +10,21 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use zip::ZipArchive;
 
 mod layout;
+#[cfg(any(windows, test))]
+pub mod transaction;
+#[cfg(windows)]
+pub use layout::is_app_exe;
+mod signature;
 #[cfg(windows)]
 use layout::APP_EXE;
 #[cfg(any(windows, test))]
 use layout::HELPER_EXE;
 use layout::{create_work_dir, PAYLOAD_FILES};
+pub use signature::verify_feed_signature;
 
-pub const FEED_URL: &str = "https://skyraindev.kro.kr:1223/poro-l/latest.json";
+pub const FEED_URL: &str =
+    "https://github.com/SkyRain1225/PoroL/releases/latest/download/latest.json";
+const DOWNLOAD_URL: &str = "https://github.com/SkyRain1225/PoroL/releases/download";
 const MAX_FEED_SIZE: u64 = 64 * 1024;
 const MAX_PACKAGE_SIZE: u64 = 256 * 1024 * 1024;
 
@@ -37,16 +45,21 @@ pub fn check(current_version: &str) -> Option<UpdateInfo> {
 
 pub fn try_check(current_version: &str) -> Result<Option<UpdateInfo>> {
     let current = Version::parse(current_version)?;
+    let key = signature::embedded_key()?;
     let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-    let body = get(
-        &format!("{FEED_URL}?t={timestamp}"),
-        Duration::from_secs(15),
-    )?;
+    let bytes = read_metadata(&format!("{FEED_URL}?t={timestamp}"))?;
+    let sig = read_metadata(&format!("{FEED_URL}.sig?t={timestamp}"))?;
+    signature::verify(&key, &bytes, &sig)?;
+    parse_feed(&bytes, &current)
+}
+
+fn read_metadata(url: &str) -> Result<Vec<u8>> {
+    let body = get(url, Duration::from_secs(15))?;
     let mut bytes = Vec::new();
     if body.take(MAX_FEED_SIZE + 1).read_to_end(&mut bytes)? as u64 > MAX_FEED_SIZE {
         return Err("update feed is too large".into());
     }
-    parse_feed(&bytes, &current)
+    Ok(bytes)
 }
 
 fn parse_feed(bytes: &[u8], current: &Version) -> Result<Option<UpdateInfo>> {
@@ -64,7 +77,7 @@ fn parse_feed(bytes: &[u8], current: &Version) -> Result<Option<UpdateInfo>> {
         notes: field("notes")?,
     };
     let version = validate_info(&info)?;
-    Ok(version.cmp_precedence(current).is_gt().then_some(info))
+    Ok((version.pre.is_empty() && version.cmp_precedence(current).is_gt()).then_some(info))
 }
 
 fn validate_info(info: &UpdateInfo) -> Result<Version> {
@@ -80,7 +93,8 @@ fn validate_info(info: &UpdateInfo) -> Result<Version> {
 
 fn get(url: &str, timeout: Duration) -> Result<impl Read> {
     let config = ureq::Agent::config_builder()
-        .max_redirects(0)
+        .https_only(true)
+        .max_redirects(5)
         .timeout_global(Some(timeout))
         .build();
     let agent: ureq::Agent = config.into();
@@ -102,9 +116,8 @@ pub fn download_and_stage(info: &UpdateInfo) -> Result<StagedUpdate> {
     let staged = StagedUpdate {
         directory: Some(directory.clone()),
     };
-    let (base_url, _) = FEED_URL.rsplit_once('/').expect("feed URL has a path");
     let body = get(
-        &format!("{base_url}/{}", info.file),
+        &format!("{DOWNLOAD_URL}/v{}/{}", info.version, info.file),
         Duration::from_secs(180),
     )?;
     let archive_path = directory.join("package.zip");
@@ -171,27 +184,12 @@ impl StagedUpdate {
     /// Starts the helper. On success the caller must promptly exit PoroL.
     #[cfg(windows)]
     pub fn apply_and_restart(mut self) -> Result<()> {
-        use std::os::windows::process::CommandExt;
-        use std::process::{Command, Stdio};
-
         let exe = std::env::current_exe()?;
         if !layout::is_app_exe(&exe) {
             return Err(format!("the running executable must be named {APP_EXE}").into());
         }
         let directory = self.directory.as_ref().expect("staged directory exists");
-        let helper = directory.join("apply-update.exe");
-        let installed_helper = exe.with_file_name(HELPER_EXE);
-        fs::copy(installed_helper, &helper)?;
-        Command::new(&helper)
-            .arg(std::process::id().to_string())
-            .arg(directory)
-            .arg(&exe)
-            .args(std::env::args_os().skip(1))
-            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
+        start_helper(&exe, directory, &exe.with_file_name(HELPER_EXE), false)?;
         self.directory.take();
         Ok(())
     }
@@ -200,6 +198,52 @@ impl StagedUpdate {
     pub fn apply_and_restart(self) -> Result<()> {
         Err("PoroL self-update requires Windows".into())
     }
+}
+
+#[cfg(windows)]
+fn start_helper(app: &Path, stage: &Path, source: &Path, recover: bool) -> io::Result<()> {
+    use std::io::{BufRead, BufReader};
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let helper = stage.join("apply-update.exe");
+    fs::copy(source, &helper)?;
+    let log = File::create(stage.join("update-error.txt"))?;
+    let mut child = Command::new(helper)
+        .arg(if recover { "--recover" } else { "--apply" })
+        .arg(std::process::id().to_string())
+        .arg(stage)
+        .arg(app)
+        .args(std::env::args_os().skip(1))
+        .env_remove("POROL_RESTORED_APP")
+        .creation_flags(0x0800_0000)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(log)
+        .spawn()?;
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut line)?;
+    if line.trim_end() == "READY" || (recover && line.trim_end() == "BUSY") {
+        return Ok(());
+    }
+    let status = child.wait()?;
+    Err(io::Error::other(format!(
+        "updater preflight failed ({status}): {}",
+        fs::read_to_string(stage.join("update-error.txt")).unwrap_or_default()
+    )))
+}
+
+#[cfg(windows)]
+pub fn request_recovery(app: &Path) -> io::Result<()> {
+    let stage = create_work_dir(&std::env::temp_dir(), "PoroL-recovery")?;
+    let backup = app
+        .with_file_name(".poro-update")
+        .join("poro-updater.exe.old");
+    let source = if backup.try_exists()? {
+        backup
+    } else {
+        app.with_file_name(HELPER_EXE)
+    };
+    start_helper(app, &stage, &source, true)
 }
 
 impl Drop for StagedUpdate {
@@ -221,7 +265,7 @@ mod tests {
         for (published, installed, newer) in [
             ("1.10.0", "1.9.0", true),
             ("1.2.0", "1.2.0-rc.1", true),
-            ("1.2.0-rc.10", "1.2.0-rc.2", true),
+            ("1.2.0-rc.10", "1.2.0-rc.2", false),
             ("1.2.0-rc.1", "1.2.0", false),
             ("1.2.0+b", "1.2.0+a", false),
             ("1.2.0", "1.2.0", false),

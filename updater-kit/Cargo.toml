@@ -9,6 +9,8 @@ name = "poro-updater"
 path = "src/bin/poro-updater.rs"
 
 [dependencies]
+base64 = "0.22"
+minisign-verify = "0.3"
 semver = "1"
 serde_json = "1"
 sha2 = "0.10"
