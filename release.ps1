@@ -1,6 +1,6 @@
 ﻿[CmdletBinding()]
 param(
-    [string]$ProjectPath = (Join-Path $PSScriptRoot 'src-tauri'),
+    [string]$ProjectPath = '',
     [Parameter(Mandatory = $true)][string]$Version,
     [ValidatePattern('\A[A-Za-z0-9_-]+\z')][string]$BinName = 'PoroL',
     [string]$Notes = '',
@@ -10,6 +10,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell 5.1에서는 param 기본값 안의 $PSScriptRoot가 비어 있다.
+if (-not $ProjectPath) { $ProjectPath = Join-Path $PSScriptRoot 'src-tauri' }
 $number = '(?:0|[1-9][0-9]*)'
 $pre = "(?:$number|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
 $pattern = "\A($number)\.($number)\.($number)(?:-$pre(?:\.$pre)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\z"
@@ -21,8 +23,8 @@ foreach ($index in 1..3) {
 
 $project = (Get-Item -LiteralPath $ProjectPath).FullName
 $manifest = Join-Path $project 'Cargo.toml'
-$helperManifest = Join-Path $PSScriptRoot 'updater-kit\Cargo.toml'
-foreach ($path in @($manifest, $helperManifest)) {
+$verifierManifest = Join-Path $PSScriptRoot 'updater-kit\Cargo.toml'
+foreach ($path in @($manifest, $verifierManifest)) {
     if (-not [IO.File]::Exists($path)) { throw "Cargo.toml을 찾을 수 없습니다. $path" }
 }
 
@@ -139,34 +141,30 @@ try {
     $releaseTarget = $hostLine[0].Substring(6)
     $exeDir = Join-Path (Join-Path $target $releaseTarget) 'release'
     $appExe = Join-Path $exeDir "$BinName.exe"
-    $helperExe = Join-Path $exeDir 'poro-updater.exe'
     Invoke-Cargo @cargoOptions test --target $releaseTarget --manifest-path $manifest --target-dir $target
-    foreach ($path in @($appExe, $helperExe, (Join-Path $exeDir 'verify-feed.exe'))) {
+    foreach ($path in @($appExe, (Join-Path $exeDir 'verify-feed.exe'))) {
         if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) }
     }
     Invoke-Cargo @cargoOptions build --release --target $releaseTarget --manifest-path $manifest --target-dir $target --bin $BinName
-    Invoke-Cargo @cargoOptions build --release --target $releaseTarget --manifest-path $helperManifest --target-dir $target --bins
+    Invoke-Cargo @cargoOptions build --release --target $releaseTarget --manifest-path $verifierManifest --target-dir $target --bin verify-feed
 } finally {
     [Environment]::SetEnvironmentVariable('CARGO_ENCODED_RUSTFLAGS', $previousFlags)
     Pop-Location
     if ($configFile) { [IO.File]::Delete($configFile) }
 }
-foreach ($path in @($appExe, $helperExe)) {
-    if (-not [IO.File]::Exists($path)) { throw "Missing release executable: $path" }
-    $fileVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($path).FileVersion
-    if (($path -eq $appExe -or $fileVersion) -and $fileVersion -cne $Version) {
-        throw "Unexpected file version '$fileVersion' for $path (expected $Version)"
-    }
+if (-not [IO.File]::Exists($appExe)) { throw "Missing release executable: $appExe" }
+$fileVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($appExe).FileVersion
+if ($fileVersion -cne $Version) {
+    throw "Unexpected file version '$fileVersion' for $appExe (expected $Version)"
 }
 $appSize = (Get-Item -LiteralPath $appExe).Length
-$helperSize = (Get-Item -LiteralPath $helperExe).Length
-if ($appSize -eq 0 -or $helperSize -eq 0 -or ($appSize + $helperSize) -gt 256MB) {
-    throw '패키지의 실행 파일이 비어 있거나 합계가 256 MiB를 넘습니다.'
+if ($appSize -eq 0 -or $appSize -gt 256MB) {
+    throw '패키지의 실행 파일이 비어 있거나 크기가 256 MiB를 넘습니다.'
 }
 $needles = @($profileRoot.Replace('/', '\'), $profileRoot.Replace('\', '/'),
              [IO.Path]::GetFileName($profileRoot), [Environment]::UserName) |
     Where-Object { $_ } | Select-Object -Unique
-foreach ($exe in @($appExe, $helperExe)) { Assert-NoProfileString $exe $needles }
+Assert-NoProfileString $appExe $needles
 $stage = Join-Path $dist ([guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($stage) | Out-Null
 $localZip = Join-Path $stage $zipName
@@ -180,7 +178,6 @@ try {
     $archive = [IO.Compression.ZipFile]::Open($localZip, [IO.Compression.ZipArchiveMode]::Create)
     try {
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $appExe, 'PoroL.exe') | Out-Null
-        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $helperExe, 'poro-updater.exe') | Out-Null
     } finally {
         $archive.Dispose()
     }

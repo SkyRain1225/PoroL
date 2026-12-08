@@ -1,11 +1,11 @@
-use crate::layout::{APP_EXE, HELPER_EXE, PAYLOAD_FILES};
+use crate::layout::{APP_EXE, PAYLOAD_FILES};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::Duration;
 
-// Under the installation lock: pending (pair may be incomplete) -> trial (both
+// Under the installation lock: pending (replacement in progress) -> trial (candidate
 // installed). Under the startup lock the first candidate changes trial to attempted
 // and holds its file lock until confirmation or process death.
 const MARKERS: [&str; 3] = ["pending", "trial", "attempted"];
@@ -93,7 +93,7 @@ impl Installation {
 
     pub fn install(&self) -> io::Result<()> {
         File::create_new(self.work.join("pending"))?.sync_all()?;
-        for name in [HELPER_EXE, APP_EXE] {
+        for name in PAYLOAD_FILES {
             fs::rename(self.work.join(name), self.install.join(name))?;
         }
         fs::rename(self.work.join("pending"), self.work.join("trial"))
@@ -101,7 +101,7 @@ impl Installation {
 
     pub fn rollback(&self) -> io::Result<()> {
         if self.active()? {
-            // Keep recovery idempotent even if interrupted between the two restores.
+            // Keep recovery idempotent even if interrupted during restoration.
             for marker in ["trial", "attempted"] {
                 if self.work.join(marker).try_exists()? {
                     fs::rename(self.work.join(marker), self.work.join("pending"))?;
@@ -109,7 +109,7 @@ impl Installation {
                 }
             }
             // A consumed staged file was installed. A consumed backup was already restored.
-            for name in [HELPER_EXE, APP_EXE] {
+            for name in PAYLOAD_FILES {
                 if !self.work.join(name).try_exists()? && self.backup(name).try_exists()? {
                     fs::rename(self.backup(name), self.install.join(name))?;
                 }
@@ -152,6 +152,8 @@ impl Installation {
         file.lock()?;
         fs::rename(trial, &attempted)?;
         Ok(Startup::Candidate(Confirmation {
+            #[cfg(windows)]
+            app: self.install.join(APP_EXE),
             marker: attempted,
             _owner: file,
         }))
@@ -205,13 +207,18 @@ pub enum Startup {
 }
 
 pub struct Confirmation {
+    #[cfg(windows)]
+    app: PathBuf,
     marker: PathBuf,
     _owner: File,
 }
 
 impl Confirmation {
     pub fn confirm(&self) -> io::Result<()> {
-        fs::rename(&self.marker, self.marker.with_file_name("healthy"))
+        fs::rename(&self.marker, self.marker.with_file_name("healthy"))?;
+        #[cfg(windows)]
+        crate::helper::cleanup_confirmed(self.app.clone());
+        Ok(())
     }
 }
 

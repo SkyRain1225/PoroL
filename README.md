@@ -42,7 +42,7 @@
 | 데스크톱 | Tauri 2, Rust 2024 에디션 워크스페이스 |
 | 프런트엔드 | React 18, TypeScript 5.7, Vite 6, CSS |
 | 통신 및 데이터 | Tokio, reqwest, tokio-tungstenite, Serde |
-| Windows 업데이트 | GitHub Releases, minisign 피드 서명, ZIP의 SHA-256 검증, 교체 도우미 `poro-updater.exe` |
+| Windows 업데이트 | GitHub Releases, minisign 피드 서명, ZIP의 SHA-256 검증, 실행 중인 앱의 복사본으로 교체 |
 
 ## 🧩 아키텍처
 
@@ -109,17 +109,17 @@ flowchart LR
     B -->|예| H["자동 설치 보류"]
     B -->|아니오| C["ZIP 내려받기<br>update_install"]
     C --> D["SHA-256·항목 검사"]
-    D --> E["PoroL.exe·poro-updater.exe<br>교체"]
+    D --> E["PoroL.exe<br>교체"]
     E --> F["앱 재시작"]
 ```
 
 ### 설치와 배포
 
-릴리스에서 `PoroL-<버전>.zip`을 받아 **현재 사용자가 쓸 수 있는 폴더**에 풉니다. `PoroL.exe`와 `poro-updater.exe`를 같은 폴더에 둔 채 `PoroL.exe`를 실행하세요. [PoroL 릴리스](https://github.com/SkyRain1225/PoroL/releases/latest)
+릴리스에서 `PoroL-<버전>.zip`을 받아 **현재 사용자가 쓸 수 있는 폴더**에 풉니다. `PoroL.exe`를 실행하세요. 0.1.0 사용자는 0.1.1 ZIP을 수동으로 내려받아 교체하세요. [PoroL 릴리스](https://github.com/SkyRain1225/PoroL/releases/latest)
 
 실행에는 Microsoft Edge WebView2 Runtime이 필요합니다(Windows 11과 대부분의 Windows 10에는 이미 있음). 없으면 [WebView2 설치 페이지](https://developer.microsoft.com/microsoft-edge/webview2/)에서 설치하세요.
 
-첫 배포 전에는 저장소 밖에 Tauri 서명 키를 생성하고 공개키를 `updater-kit/update.pub`에 복사해야 합니다. 이후 `src-tauri/Cargo.toml`과 `src-tauri/tauri.conf.json`의 버전을 맞춘 뒤 루트에서 `.\release.ps1 -Version 0.1.0 -Notes '변경 내용'`을 실행합니다. 스크립트는 UI를 먼저 빌드하고 서명을 검증한 뒤 수동 업로드할 파일 세 개와 태그를 안내합니다. GitHub CLI로 게시하려면 `-Publish`를 추가하세요. [첫 키 생성 및 배포 절차](updater-kit/README.md#첫-서명-키-준비)
+첫 배포 전에는 저장소 밖에 Tauri 서명 키를 생성하고 공개키를 `updater-kit/update.pub`에 복사해야 합니다. 이후 `src-tauri/Cargo.toml`과 `src-tauri/tauri.conf.json`의 버전을 맞춘 뒤 루트에서 `.\release.ps1 -Version 0.1.1 -Notes '변경 내용'`을 실행합니다. 스크립트는 UI를 먼저 빌드하고 서명을 검증한 뒤 수동 업로드할 파일 세 개와 태그를 안내합니다. GitHub CLI로 게시하려면 `-Publish`를 추가하세요. [첫 키 생성 및 배포 절차](updater-kit/README.md#첫-서명-키-준비)
 
 ## 📁 파일 구조
 

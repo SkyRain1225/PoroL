@@ -5,8 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 pub const APP_EXE: &str = "PoroL.exe";
-pub const HELPER_EXE: &str = "poro-updater.exe";
-pub const PAYLOAD_FILES: [&str; 2] = [APP_EXE, HELPER_EXE];
+#[cfg(windows)]
+pub const HELPER_EXE: &str = "apply-update.exe";
+pub const PAYLOAD_FILES: [&str; 1] = [APP_EXE];
 
 #[cfg(windows)]
 pub fn is_app_exe(path: &Path) -> bool {

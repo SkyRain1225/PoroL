@@ -4,9 +4,9 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.89"
 
-[[bin]]
-name = "poro-updater"
-path = "src/bin/poro-updater.rs"
+[[test]]
+name = "transaction"
+harness = false
 
 [dependencies]
 base64 = "0.22"

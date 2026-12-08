@@ -9,6 +9,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use zip::ZipArchive;
 
+#[cfg(windows)]
+mod helper;
+#[cfg(windows)]
+pub use helper::dispatch_helper;
 mod layout;
 #[cfg(any(windows, test))]
 pub mod transaction;
@@ -17,8 +21,6 @@ pub use layout::is_app_exe;
 mod signature;
 #[cfg(windows)]
 use layout::APP_EXE;
-#[cfg(any(windows, test))]
-use layout::HELPER_EXE;
 use layout::{create_work_dir, PAYLOAD_FILES};
 pub use signature::verify_feed_signature;
 
@@ -153,7 +155,7 @@ fn verify_hash(mut input: impl Read, expected: &str) -> Result<()> {
 fn extract(archive: impl Read + Seek, directory: &Path) -> Result<()> {
     let mut archive = ZipArchive::new(archive)?;
     if archive.len() != PAYLOAD_FILES.len() {
-        return Err("ZIP must contain exactly the two PoroL executables".into());
+        return Err("ZIP must contain only PoroL.exe".into());
     }
     let mut remaining = MAX_PACKAGE_SIZE;
     for index in 0..archive.len() {
@@ -189,7 +191,7 @@ impl StagedUpdate {
             return Err(format!("the running executable must be named {APP_EXE}").into());
         }
         let directory = self.directory.as_ref().expect("staged directory exists");
-        start_helper(&exe, directory, &exe.with_file_name(HELPER_EXE), false)?;
+        start_helper(&exe, directory, &exe, false)?;
         self.directory.take();
         Ok(())
     }
@@ -205,8 +207,8 @@ fn start_helper(app: &Path, stage: &Path, source: &Path, recover: bool) -> io::R
     use std::io::{BufRead, BufReader};
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
-    let helper = stage.join("apply-update.exe");
-    fs::copy(source, &helper)?;
+    let copies = helper::Copies::lock(app)?;
+    let helper = copies.copy(source)?;
     let log = File::create(stage.join("update-error.txt"))?;
     let mut child = Command::new(helper)
         .arg(if recover { "--recover" } else { "--apply" })
@@ -220,6 +222,7 @@ fn start_helper(app: &Path, stage: &Path, source: &Path, recover: bool) -> io::R
         .stdout(Stdio::piped())
         .stderr(log)
         .spawn()?;
+    drop(copies);
     let mut line = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut line)?;
     if line.trim_end() == "READY" || (recover && line.trim_end() == "BUSY") {
@@ -235,13 +238,11 @@ fn start_helper(app: &Path, stage: &Path, source: &Path, recover: bool) -> io::R
 #[cfg(windows)]
 pub fn request_recovery(app: &Path) -> io::Result<()> {
     let stage = create_work_dir(&std::env::temp_dir(), "PoroL-recovery")?;
-    let backup = app
-        .with_file_name(".poro-update")
-        .join("poro-updater.exe.old");
+    let backup = app.with_file_name(".poro-update").join("PoroL.exe.old");
     let source = if backup.try_exists()? {
         backup
     } else {
-        app.with_file_name(HELPER_EXE)
+        app.to_owned()
     };
     start_helper(app, &stage, &source, true)
 }
@@ -296,6 +297,31 @@ mod tests {
     }
 
     #[test]
+    fn accepts_only_the_single_app_payload() {
+        for (names, accepted) in [
+            (vec!["PoroL.exe"], true),
+            (vec!["other.exe"], false),
+            (vec!["PoroL.exe", "poro-updater.exe"], false),
+        ] {
+            let directory = create_work_dir(&std::env::temp_dir(), "PoroL-zip-test").unwrap();
+            let _cleanup = StagedUpdate {
+                directory: Some(directory.clone()),
+            };
+            let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            for name in names {
+                writer
+                    .start_file(name, SimpleFileOptions::default())
+                    .unwrap();
+                writer.write_all(b"payload").unwrap();
+            }
+            let mut archive = writer.finish().unwrap();
+            archive.rewind().unwrap();
+            assert_eq!(extract(archive, &directory).is_ok(), accepted);
+            assert_eq!(directory.join("PoroL.exe").exists(), accepted);
+        }
+    }
+
+    #[test]
     fn rejects_zip_path_traversal() {
         let directory = create_work_dir(&std::env::temp_dir(), "PoroL-zip-test").unwrap();
         let _cleanup = StagedUpdate {
@@ -306,7 +332,8 @@ mod tests {
         fs::create_dir(&stage).unwrap();
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let malicious = format!("../../{}", outside.file_name().unwrap().to_str().unwrap());
-        for name in [malicious.as_str(), HELPER_EXE] {
+        {
+            let name = malicious.as_str();
             writer
                 .start_file(name, SimpleFileOptions::default())
                 .unwrap();
