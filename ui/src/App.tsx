@@ -908,7 +908,11 @@ export function App({
 
   const loadMayhem = useCallback(() => api.mayhemChampions(), [api]);
   const { data: mayhemList } = useCachedTierQuery(tierCacheKey(api, 'opgg', 'mayhem', 'champion', undefined),
-    loadMayhem, pendingPick?.mode === 'mayhem' || (champSelecting && bench?.mode === 'mayhem' && isMayhem && !settingsOpen));
+    loadMayhem, pendingPick?.mode === 'mayhem' || (champSelecting && bench?.mode === 'mayhem'));
+  // 대기석 바는 어느 페이지에서나 뜨므로 지금 보는 티어표와 상관없이 칼바람 목록을 읽는다(캐시 키는 티어표와 같다).
+  const loadBenchAram = useCallback(() => api.modeList('aram', modeQueries.aram), [api, modeQueries.aram]);
+  const { data: benchAramList } = useCachedTierQuery(tierCacheKey(api, 'opgg', 'aram', 'list', modeQueries.aram.region,
+    modeQueries.aram.tier, modeQueries.aram.patch), loadBenchAram, champSelecting && bench?.mode === 'aram');
   const [savedTierLists] = useState(() => ({ api, snapshot: readTierSnapshot() }));
   const snapshot = savedTierLists.api === api ? savedTierLists.snapshot : null;
   const versionsRequest = useRef<{ api: TierApi; promise: Promise<PatchVersion[]> }>();
@@ -1063,7 +1067,7 @@ export function App({
     setPendingPick(null);
   }, [pendingPick, entries, gameData, riftLane, mayhemList, loadedList, opggMode]);
 
-  const needsGameData = mode !== 'rift' || (buildSelection !== null && !buildSelection.name);
+  const needsGameData = mode !== 'rift' || (buildSelection !== null && !buildSelection.name) || (champSelecting && !!bench);
   const buildName = buildSelection && (buildSelection.name
     ?? gameData?.champions[buildSelection.championId]?.name
     ?? entries?.find(row => row.championId === buildSelection.championId)?.name);
@@ -1173,8 +1177,8 @@ export function App({
     }}>
     <span className="build-sr-only" role="status">{champSelecting ? '챔피언 선택 중' : ''}</span>
     {!detailOpen && <TitleBar crumbs={settingsOpen ? ['설정'] : teamOpen ? ['팀 나누기'] : sidebarPage === 'live' ? ['실시간 픽'] : listCrumbs} />}
-    {shownBench && mode === 'aram' && aramTab === shownBench.mode && sidebarPage === 'tiers' && !buildSelection && (
-      <BenchStrip bench={shownBench} aramChampions={shownBench.mode === 'aram' ? loadedList?.entries : undefined}
+    {shownBench && (
+      <BenchStrip bench={shownBench} aramChampions={shownBench.mode === 'aram' ? benchAramList?.entries : undefined}
         mayhemChampions={mayhemList?.entries} gameData={gameData} swapping={benchSwapping}
         failed={failedBench === shownBench} onSwap={swapBench} />
     )}

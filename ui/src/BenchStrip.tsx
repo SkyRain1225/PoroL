@@ -76,7 +76,7 @@ export function BenchStrip({ bench, aramChampions, mayhemChampions, gameData, sw
       <button type="button" className="bench-toggle" aria-expanded={!hidden}
         aria-label={hidden ? undefined : '대기석 숨기기'} onClick={toggle}>
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-          <path d={hidden ? 'M3.5 10 8 5.5l4.5 4.5' : 'M3.5 6 8 10.5 12.5 6'} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          <path d={hidden ? 'M3.5 6 8 10.5 12.5 6' : 'M3.5 10 8 5.5l4.5 4.5'} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         {hidden && '대기석 열기'}
       </button>

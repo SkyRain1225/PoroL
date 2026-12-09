@@ -4792,14 +4792,15 @@ html[data-champ-select=""] .title-bar::after {
 /* 픽창 대기석: 본문 위에 떠 있는 둥근 바. 양옆 본문은 보이고 클릭된다. */
 .bench-bar {
   position: fixed;
-  inset: auto 0 0.75rem var(--sidebar-width);
+  inset: calc(var(--title-bar-height) + 0.75rem) 0 auto var(--sidebar-width);
+  /* 숨길 때 알약이 상단바 위로 그려지지 않게 상단바 아랫선에서 자른다. */
+  clip-path: inset(-0.75rem -100vw -100vh);
   z-index: 2;
   display: flex;
   justify-content: center;
   pointer-events: none;
 }
 
-/* 첫 화면의 탭·목록이 바에 가리지 않도록 위를 비운다. */
 .bench-slots {
   display: grid;
   grid-template-columns: repeat(10, minmax(0, 3.5rem));
@@ -4863,7 +4864,7 @@ html[data-champ-select=""] .title-bar::after {
 
 .bench-error {
   position: absolute;
-  inset: auto 0.75rem 1.75rem auto;
+  inset: auto 0.75rem 0 auto;
   color: #ffae90;
   font-size: 0.75rem;
 }
@@ -4925,7 +4926,7 @@ html[data-champ-select=""] .title-bar::after {
   --bench-height: 4.75rem;
   --bench-gap: 0.375rem;
   --bench-slide: 260ms cubic-bezier(0.22, 1, 0.36, 1);
-  flex-direction: column;
+  flex-direction: column-reverse;
   align-items: center;
   gap: var(--bench-gap);
 }
@@ -4933,15 +4934,14 @@ html[data-champ-select=""] .title-bar::after {
 /* 승률 줄이 있는 칼바람만 알약이 그만큼 높다. */
 .bench-bar:has(.bench-win-rate) { --bench-height: 5.625rem; }
 
-/* 알약은 창 아래로 내려가고, 버튼은 그 자리로 따라 내려간다. */
+/* 알약은 위로 올라가 사라지고, 버튼은 그 자리로 따라 올라간다. */
 .bench-bar .bench-slots {
   box-sizing: border-box;
   block-size: var(--bench-height);
   transition: translate var(--bench-slide), opacity var(--bench-slide), visibility var(--bench-slide);
 }
-.bench-bar .bench-slots[data-hidden] { translate: 0 calc(100% + 0.75rem); opacity: 0; visibility: hidden; }
+.bench-bar .bench-slots[data-hidden] { translate: 0 calc(-100% - 0.75rem); opacity: 0; visibility: hidden; }
 .bench-toggle { transition: translate var(--bench-slide), background-color var(--select-motion); }
-.bench-toggle[aria-expanded='false'] { translate: 0 calc(var(--bench-height) + var(--bench-gap)); }
 
 @media (prefers-reduced-motion: reduce) {
   .bench-bar { --bench-slide: 0ms; }
@@ -4969,7 +4969,7 @@ html[data-champ-select=""] .title-bar::after {
 .bench-toggle:hover { background: #2a3549; }
 .bench-toggle:focus-visible { outline: 2px solid var(--accent); }
 
-/* 버튼은 알약 윗변에 붙은 손잡이다. 아래 선을 지워 알약과 이어 보이게 한다. */
+/* 버튼은 알약 아랫변에 붙은 손잡이다. 위 선을 지워 알약과 이어 보이게 한다. */
 .bench-bar { --bench-gap: -1px; }
 
 .bench-toggle {
@@ -4977,17 +4977,17 @@ html[data-champ-select=""] .title-bar::after {
   z-index: 1;
   min-inline-size: 4rem;
   block-size: 1.25rem;
-  border-block-end: 0;
-  border-radius: 0.75rem 0.75rem 0 0;
+  border-block-start: 0;
+  border-radius: 0 0 0.75rem 0.75rem;
   color: #9facc6;
 }
 
 .bench-toggle:hover { color: #e9ecf1; }
 
-/* 숨기면 손잡이가 창 아래 끝에 붙는다. */
+/* 숨기면 손잡이가 상단바 아래에 붙는다. */
 .bench-toggle[aria-expanded='false'] {
   block-size: 1.75rem;
-  translate: 0 calc(var(--bench-height) + var(--bench-gap) + 0.75rem);
+  translate: 0 calc(-1 * (var(--bench-height) + var(--bench-gap) + 0.75rem));
 }
 
 /* 사이드바 라이브 버튼: 픽이 없을 때의 대기 화면 */
