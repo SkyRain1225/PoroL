@@ -1,1 +1,1 @@
-{"name":"porol","private":true,"version":"0.1.2","scripts":{"tauri":"tauri"},"devDependencies":{"@tauri-apps/cli":"^2.13.0"}}
+{"name":"porol","private":true,"version":"0.1.3","scripts":{"tauri":"tauri"},"devDependencies":{"@tauri-apps/cli":"^2.13.0"}}
