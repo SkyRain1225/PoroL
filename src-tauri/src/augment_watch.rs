@@ -47,13 +47,11 @@ mod worker {
             let Ok(Some(game)) = games.wait_for(Option::is_some).await.map(|g| g.clone()) else {
                 return;
             };
-            let mut playing = game.in_progress.subscribe();
-            let active = *enabled.borrow_and_update() && *playing.borrow_and_update();
+            let active = *enabled.borrow_and_update();
             let changed = tokio::select! {
                 biased;
                 result = games.changed() => result,
                 result = enabled.changed() => result,
-                result = playing.changed() => result,
                 () = session(&app, &game), if active => Ok(()),
             };
             display(&app, None, Vec::new()).await;
@@ -64,6 +62,12 @@ mod worker {
     }
 
     async fn session(app: &AppHandle, game: &Game) {
+        let mut playing = game.in_progress.subscribe();
+        // The champion-select pick is already available during GameStart.
+        // Recover a missing pick from the client once the match is in progress.
+        if game.pick.is_none() && playing.wait_for(|active| *active).await.is_err() {
+            return;
+        }
         let champion = loop {
             let pick = match game.pick {
                 Some(pick) => Ok((pick.mode == GameKind::Mayhem).then_some(pick.champion_id)),
@@ -99,28 +103,45 @@ mod worker {
             }
             sleep(Duration::from_secs(30)).await;
         };
+        loop {
+            if playing.wait_for(|active| *active).await.is_err() {
+                return;
+            }
+            tokio::select! {
+                biased;
+                _ = playing.changed() => {}
+                () = read_cards(app, &matcher) => return,
+            }
+            display(app, None, Vec::new()).await;
+        }
+    }
+
+    async fn read_cards(app: &AppHandle, matcher: &Arc<Matcher>) {
+        let mut layouts = None;
         let mut reader = Reader::default();
         let mut visible = false;
         loop {
             let matcher = matcher.clone();
             let result = tokio::task::spawn_blocking(move || {
                 let mut window = GameWindow::foreground();
-                let cards = window.and_then(GameWindow::cards);
+                let cards = window.and_then(|game| game.samples(&mut layouts));
                 let badges = if let Some(cards) = cards {
-                    reader.observe(&cards, &matcher)
+                    reader.observe_cards(&cards, &matcher)
                 } else {
                     // Alt-tab: hide, but keep what was read so the badges
                     // return on the first capture after the game is focused.
+                    reader.interrupted();
                     window = None;
                     Vec::new()
                 };
-                (reader, window, badges)
+                (reader, layouts, window, badges)
             })
             .await;
-            let Ok((updated, window, badges)) = result else {
+            let Ok((updated, updated_layouts, window, badges)) = result else {
                 return;
             };
             reader = updated;
+            layouts = updated_layouts;
             // Checking focus is cheap, so look for the return more often.
             let wait = if window.is_some() {
                 reader.interval_ms()

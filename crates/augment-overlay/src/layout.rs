@@ -12,9 +12,10 @@ impl Rect {
     pub fn title(self) -> Self {
         Self {
             x: self.x + (self.w as f32 * 0.085).round() as u32,
-            y: self.y + (self.h as f32 * 0.43).round() as u32,
+            y: self.y + (self.h as f32 * 0.447).round() as u32,
             w: (self.w as f32 * 0.83).round() as u32,
-            h: (self.h as f32 * 0.072).round().max(2.) as u32,
+            // A tooltip can start immediately below the last title glyph.
+            h: (self.h as f32 * 0.048).round().max(2.) as u32,
         }
     }
 }
@@ -27,165 +28,197 @@ pub fn preview_size(w: u32, h: u32) -> (u32, u32) {
     )
 }
 
-// Flood-fill horizontal runs of dark pixels. Card text and icons leave small
-// holes inside an otherwise connected rectangular panel.
-fn panels(image: &GrayImage) -> Vec<Rect> {
-    let (w, h) = (image.width() as usize, image.height() as usize);
-    let mut mask: Vec<_> = image.as_raw().iter().map(|&v| v < 75).collect();
-    let mut stack = Vec::new();
-    let mut result = Vec::new();
-    for start in 0..mask.len() {
-        if !mask[start] {
-            continue;
-        }
-        stack.push(start);
-        let (mut left, mut right, mut top, mut bottom, mut area) = (w, 0, h, 0, 0);
-        while let Some(i) = stack.pop() {
-            if !mask[i] {
-                continue;
-            }
-            let y = i / w;
-            let row = y * w;
-            let mut a = i - row;
-            let mut b = a + 1;
-            while a > 0 && mask[row + a - 1] {
-                a -= 1;
-            }
-            while b < w && mask[row + b] {
-                b += 1;
-            }
-            mask[row + a..row + b].fill(false);
-            left = left.min(a);
-            right = right.max(b);
-            top = top.min(y);
-            bottom = bottom.max(y + 1);
-            area += b - a;
-            for next_y in [y.checked_sub(1), (y + 1 < h).then_some(y + 1)]
-                .into_iter()
-                .flatten()
-            {
-                let offset = next_y * w;
-                let mut in_run = false;
-                for x in a..b {
-                    let dark = mask[offset + x];
-                    if dark && !in_run {
-                        stack.push(offset + x);
-                    }
-                    in_run = dark;
-                }
-            }
-        }
-        let (pw, ph) = (right - left, bottom - top);
-        let aspect = pw as f32 / ph as f32;
-        if (0.25..0.92).contains(&(ph as f32 / h as f32))
-            && (0.50..0.62).contains(&aspect)
-            && area as f32 >= 0.68 * (pw * ph) as f32
-        {
-            result.push(Rect {
-                x: left as u32,
-                y: top as u32,
-                w: pw as u32,
-                h: ph as u32,
-            });
-        }
-    }
-    result.sort_by_key(|p| p.x);
-    result
+// In both 1440p references, cards are 428 x 704 with a 62 px gap.
+// The 1080p reference scales each length by 3/4, including the top margin.
+pub struct CardLayouts {
+    pub(crate) viewport: (u32, u32),
+    three: Option<[Rect; 3]>,
+    four: Option<[Rect; 4]>,
+    pub(crate) band: Rect,
 }
 
-fn centered_row(row: &[Rect], width: u32) -> bool {
-    let w = row[0].w as f32;
-    let center = |p: Rect| p.x as f32 + p.w as f32 / 2.;
-    let gaps = row.windows(2).map(|p| center(p[1]) - center(p[0]));
-    let (min, max) = gaps.fold((f32::MAX, 0f32), |(a, b), g| (a.min(g), b.max(g)));
-    let last = row[row.len() - 1];
-    let offset = (row[0].x + last.x + last.w) as f32 / 2. - width as f32 / 2.;
-    min >= 1.06 * w && max <= 1.65 * w && max - min <= 0.12 * w && offset.abs() < 0.38 * w
-}
-
-// A highlight can split one dark panel. Fit the missing slot from the other
-// panels and accept it only when the pointer is on that slot.
-fn hovered_row(row: &[Rect], width: u32, cursor: (u32, u32)) -> Option<Vec<Rect>> {
-    let last = row.len();
-    let first = row[0];
-    for missing in 0..=last {
-        let start = usize::from(missing == 0);
-        let end = last - usize::from(missing == last);
-        let step = (row[last - 1].x - first.x) as f32 / (end - start) as f32;
-        let x = first.x as f32 + (missing as f32 - start as f32) * step;
-        if x < 0. || x + first.w as f32 > width as f32 {
-            continue;
-        }
-        let panel = Rect {
-            x: x.round() as u32,
-            ..first
+impl CardLayouts {
+    pub fn new(width: u32, height: u32) -> Self {
+        let scale = f64::from(height) / 1440.;
+        let pixels = |reference: f64| (reference * scale).round() as u32;
+        let card = Rect {
+            x: 0,
+            y: pixels(257.),
+            w: pixels(428.),
+            h: pixels(704.),
         };
-        // Include the decorative border surrounding the detected dark interior.
-        let (dx, dy) = (panel.w / 10, panel.h / 16);
-        if !(panel.x.saturating_sub(dx)..panel.x + panel.w + dx).contains(&cursor.0)
-            || !(panel.y.saturating_sub(dy)..panel.y + panel.h + dy).contains(&cursor.1)
-        {
-            continue;
-        }
-        let mut candidate = row.to_vec();
-        candidate.insert(missing, panel);
-        if centered_row(&candidate, width) {
-            return Some(candidate);
+        // Capture only the upper frame and the dark strip immediately below it.
+        let w = pixels(1920.).min(width);
+        Self {
+            viewport: (width, height),
+            three: fixed_row(width, scale, card, [-490, 0, 490]),
+            four: fixed_row(width, scale, card, [-735, -245, 245, 735]),
+            band: Rect {
+                x: (width - w) / 2,
+                y: pixels(258.),
+                w,
+                h: pixels(68.),
+            },
         }
     }
-    None
+
+    pub(crate) fn band_size(&self) -> (u32, u32) {
+        (self.band.w.clamp(1, 480), self.band.h.clamp(1, 17))
+    }
+
+    pub(crate) fn detect(&self, preview: &GrayImage, area: Rect) -> &[Rect] {
+        if preview.is_empty() || area.w == 0 || area.h == 0 {
+            return &[];
+        }
+        let pixel = |x: u32, y: u32| {
+            let px =
+                u64::from(x.checked_sub(area.x)?) * u64::from(preview.width()) / u64::from(area.w);
+            let py =
+                u64::from(y.checked_sub(area.y)?) * u64::from(preview.height()) / u64::from(area.h);
+            preview
+                .get_pixel_checked(px as u32, py as u32)
+                .map(|p| p[0])
+        };
+        // The middle probe lies in a gap for the opposite layout. The two
+        // flanking probes also require a bright rim over a dark interior.
+        let has_frame = |card: &Rect| {
+            let rim_y = card.y + (f64::from(card.h) * 0.017).round() as u32;
+            let inside_y = card.y + (f64::from(card.h) * 0.082).round() as u32;
+            [0.28, 0.50, 0.72].into_iter().all(|fraction| {
+                let x = card.x + (f64::from(card.w) * fraction).round() as u32;
+                match (pixel(x, rim_y), pixel(x, inside_y)) {
+                    (Some(rim), Some(inside)) => {
+                        rim >= 145 && inside < 105 && rim.saturating_sub(inside) >= 95
+                    }
+                    _ => false,
+                }
+            })
+        };
+        match (
+            self.three.as_ref().filter(|row| row.iter().all(has_frame)),
+            self.four.as_ref().filter(|row| row.iter().all(has_frame)),
+        ) {
+            (Some(row), None) => row,
+            (None, Some(row)) => row,
+            _ => &[],
+        }
+    }
 }
 
-pub fn locate(preview: &GrayImage, full: (u32, u32)) -> Vec<Rect> {
-    locate_with_cursor(preview, full, None)
+fn fixed_row<const N: usize>(
+    width: u32,
+    scale: f64,
+    card: Rect,
+    offsets: [i32; N],
+) -> Option<[Rect; N]> {
+    let mut row = [card; N];
+    for (rect, offset) in row.iter_mut().zip(offsets) {
+        let center = f64::from(width) / 2. + f64::from(offset) * scale;
+        let left = (center - f64::from(card.w) / 2.).round();
+        if left < 0. || left + f64::from(card.w) > f64::from(width) {
+            return None;
+        }
+        rect.x = left as u32;
+    }
+    Some(row)
 }
 
-/// Cursor coordinates, when available, are relative to the full game client.
+pub fn locate(preview: &GrayImage, (w, h): (u32, u32)) -> Vec<Rect> {
+    CardLayouts::new(w, h)
+        .detect(preview, Rect { x: 0, y: 0, w, h })
+        .to_vec()
+}
+
 pub fn locate_with_cursor(
     preview: &GrayImage,
     full: (u32, u32),
-    cursor: Option<(u32, u32)>,
+    _cursor: Option<(u32, u32)>,
 ) -> Vec<Rect> {
-    let cursor = cursor
-        .filter(|&(x, y)| x < full.0 && y < full.1)
-        .map(|(x, y)| (x * preview.width() / full.0, y * preview.height() / full.1));
-    let panels = panels(preview);
-    let mut best = Vec::new();
-    for anchor in &panels {
-        let row: Vec<_> = panels
-            .iter()
-            .copied()
-            .filter(|p| {
-                (p.y.abs_diff(anchor.y) as f32) < 0.055 * anchor.h as f32
-                    && (p.h.abs_diff(anchor.h) as f32) < 0.08 * anchor.h as f32
-                    && (p.w.abs_diff(anchor.w) as f32) < 0.12 * anchor.w as f32
-            })
-            .collect();
-        if (3..=4).contains(&row.len()) && centered_row(&row, preview.width()) {
-            if row.len() >= best.len() {
-                best = row;
+    locate(preview, full)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Grade, Matcher, Reader};
+    use image::imageops::{FilterType, resize};
+    use std::{fs, path::Path};
+
+    #[test]
+    fn reference_frames_select_fixed_slots_including_when_titles_are_covered() {
+        let grade = Grade {
+            tier: 1,
+            pick_rank: 1,
+            pick_total: 8,
+            performance_rank: 1,
+            performance_total: 8,
+            best: false,
+        };
+        let four_names = ["양손잡이", "탭 댄서", "RISE", "난공불락"];
+        let rows = four_names
+            .into_iter()
+            .chain(["처형 시간", "감쇠 광선", "신난다!", "돌진"])
+            .map(|name| (name.to_owned(), grade))
+            .collect::<Vec<_>>();
+        let matcher = Matcher::new(&rows).unwrap();
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/references");
+        let mut checked = 0;
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|s| s.to_str()) != Some("png") {
+                continue;
             }
-        } else if (2..=3).contains(&row.len())
-            && row.len() + 1 > best.len()
-            && let Some(candidate) = cursor.and_then(|c| hovered_row(&row, preview.width(), c))
-        {
-            best = candidate;
-        }
-    }
-    let sx = full.0 as f32 / preview.width() as f32;
-    let sy = full.1 as f32 / preview.height() as f32;
-    best.into_iter()
-        .map(|p| {
-            let x = ((p.x as f32 - 0.084 * p.w as f32) * sx).round() as u32;
-            let y = ((p.y as f32 - 0.055 * p.h as f32) * sy).round() as u32;
-            let rect = Rect {
-                x,
-                y,
-                w: (1.168 * p.w as f32 * sx).round() as u32,
-                h: (1.11 * p.h as f32 * sy).round() as u32,
+            let name = path.file_name().unwrap().to_str().unwrap();
+            let image = image::open(&path).unwrap();
+            let layouts = CardLayouts::new(image.width(), image.height());
+            let band = layouts.band;
+            let (w, h) = layouts.band_size();
+            let sample = |y| {
+                resize(
+                    &image.crop_imm(band.x, y, band.w, band.h).to_luma8(),
+                    w,
+                    h,
+                    FilterType::Triangle,
+                )
             };
-            (rect.x + rect.w <= full.0 && rect.y + rect.h <= full.1).then_some(rect)
-        })
-        .collect::<Option<Vec<_>>>()
-        .unwrap_or_default()
+            let cards = layouts.detect(&sample(band.y), band);
+            let four = name.contains("_4장_");
+            assert_eq!(cards.len(), if four { 4 } else { 3 }, "{name}");
+            let samples = crate::sample::sample_cards(cards, layouts.viewport, None, |r| {
+                Some(image.crop_imm(r.x, r.y, r.w, r.h).to_rgb8())
+            })
+            .unwrap();
+            for sample in &samples {
+                assert_eq!(sample.covered, name.contains("이름가림"), "{name}");
+            }
+            // A strip of game scenery from the same frame must not open a row.
+            assert!(layouts.detect(&sample(0), band).is_empty(), "{name}");
+            if four {
+                let centers = match (image.width(), image.height()) {
+                    (1920, 1080) => [408, 776, 1144, 1512],
+                    (2560, 1440) => [545, 1035, 1525, 2015],
+                    (3440, 1440) => [985, 1475, 1965, 2455],
+                    other => panic!("unmeasured viewport {other:?}"),
+                };
+                let mut titles = Vec::new();
+                for (&rect, center) in cards.iter().zip(centers) {
+                    assert!((rect.x + rect.w / 2).abs_diff(center) <= 1, "{name}");
+                    let t = rect.title();
+                    titles.push((rect, image.crop_imm(t.x, t.y, t.w, t.h).to_luma8()));
+                }
+                let mut reader = Reader::default();
+                reader.observe(&titles, &matcher);
+                let badges = reader.observe(&titles, &matcher);
+                let names: Vec<_> = badges.iter().map(|b| b.name.as_ref()).collect();
+                assert_eq!(names, four_names, "{name}");
+            }
+            if !four {
+                for (rect, center) in cards.iter().zip([1230, 1720, 2210]) {
+                    assert!((rect.x + rect.w / 2).abs_diff(center) <= 1, "{name}");
+                }
+            }
+            checked += 1;
+        }
+        assert!(checked >= 21);
+    }
 }

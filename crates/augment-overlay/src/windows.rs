@@ -2,7 +2,8 @@
 mod badges;
 pub use badges::present;
 
-use crate::{GrayImage, Rect, locate_with_cursor, preview_size};
+use crate::{CardLayouts, CardSample, GrayImage, Rect, sample::sample_cards};
+use image::{RgbImage, imageops::grayscale};
 use std::{mem::size_of, ptr::null_mut, slice};
 use windows_sys::Win32::{
     Foundation::{POINT, RECT},
@@ -50,30 +51,51 @@ impl GameWindow {
         }
     }
 
-    /// The full-resolution desktop never enters a Rust buffer. Only the scaled
-    /// panel preview and the detected title strips are copied from GDI.
     pub fn cards(self) -> Option<Vec<(Rect, GrayImage)>> {
+        self.cards_cached(&mut None)
+    }
+
+    /// Rebuild the slot coordinates only when the client dimensions change.
+    pub fn cards_cached(self, cache: &mut Option<CardLayouts>) -> Option<Vec<(Rect, GrayImage)>> {
+        Some(
+            self.samples(cache)?
+                .into_iter()
+                .map(|card| (card.rect, card.title))
+                .collect(),
+        )
+    }
+
+    pub fn samples(self, cache: &mut Option<CardLayouts>) -> Option<Vec<CardSample>> {
+        let viewport = (self.width, self.height);
+        if cache
+            .as_ref()
+            .is_none_or(|layouts| layouts.viewport != viewport)
+        {
+            *cache = Some(CardLayouts::new(self.width, self.height));
+        }
+        let layouts = cache.as_ref()?;
         let desktop = Desktop::open()?;
-        let full = Rect {
-            x: 0,
-            y: 0,
-            w: self.width,
-            h: self.height,
+        let preview = desktop.read(self, layouts.band, layouts.band_size())?;
+        let row = layouts.detect(&grayscale(&preview), layouts.band);
+        let cursor = || {
+            let mut point = POINT::default();
+            // SAFETY: GetCursorPos writes one screen-space point.
+            if unsafe { GetCursorPos(&mut point) } == 0 {
+                return None;
+            }
+            Some((
+                u32::try_from(point.x - self.x).ok()?,
+                u32::try_from(point.y - self.y).ok()?,
+            ))
         };
-        let preview = desktop.read(self, full, preview_size(self.width, self.height))?;
-        let mut cards = Vec::new();
-        let mut point = POINT::default();
-        // SAFETY: GetCursorPos writes one screen-space POINT.
-        let cursor = if unsafe { GetCursorPos(&mut point) } != 0 {
-            let x = u32::try_from(point.x - self.x).ok();
-            let y = u32::try_from(point.y - self.y).ok();
-            x.zip(y)
-        } else {
-            None
-        };
-        for rect in locate_with_cursor(&preview, (self.width, self.height), cursor) {
-            let title = rect.title();
-            cards.push((rect, desktop.read(self, title, (title.w, title.h))?));
+        let before = cursor();
+        let mut cards = sample_cards(row, viewport, before, |area| {
+            desktop.read(self, area, (area.w, area.h))
+        })?;
+        if before != cursor() {
+            for card in &mut cards {
+                card.heading = None;
+            }
         }
         (Some(self) == Self::foreground()).then_some(cards)
     }
@@ -101,7 +123,7 @@ impl Desktop {
         }
     }
 
-    fn read(&self, window: GameWindow, area: Rect, (w, h): (u32, u32)) -> Option<GrayImage> {
+    fn read(&self, window: GameWindow, area: Rect, (w, h): (u32, u32)) -> Option<RgbImage> {
         let info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -147,14 +169,11 @@ impl Desktop {
                 .then(|| {
                     let pixels =
                         slice::from_raw_parts(bits.cast::<u8>(), w as usize * h as usize * 4);
-                    let gray = pixels
+                    let rgb = pixels
                         .chunks_exact(4)
-                        .map(|p| {
-                            ((29 * p[0] as u32 + 150 * p[1] as u32 + 77 * p[2] as u32 + 128) >> 8)
-                                as u8
-                        })
+                        .flat_map(|p| [p[2], p[1], p[0]])
                         .collect();
-                    GrayImage::from_raw(w, h, gray)
+                    RgbImage::from_raw(w, h, rgb)
                 })
                 .flatten();
             if !old.is_null() && old as isize != -1 {

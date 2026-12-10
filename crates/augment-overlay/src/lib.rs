@@ -2,6 +2,7 @@
 
 mod layout;
 mod render;
+mod sample;
 mod text;
 
 use std::sync::Arc;
@@ -11,8 +12,10 @@ use std::sync::Arc;
 pub mod windows;
 
 pub use image::GrayImage;
-pub use layout::{Rect, locate, locate_with_cursor, preview_size};
+pub use layout::{CardLayouts, Rect, locate, locate_with_cursor, preview_size};
 pub use render::{Bitmap, place, render};
+use sample::Button;
+pub use sample::CardSample;
 pub use text::Matcher;
 
 /// One badge to show: the card it belongs to and what it says.
@@ -83,12 +86,87 @@ const HELD_MISSES: u32 = 2;
 /// Samples a title may differ without settling before its old tier is dropped.
 const UNSETTLED_LIMIT: u32 = 6;
 
+struct TitleRead {
+    ink: GrayImage,
+    result: Option<(Grade, Arc<str>)>,
+}
+
 #[derive(Default)]
 struct Slot {
-    pending: Option<GrayImage>,
+    button: Option<Button>,
+    retired: Option<Arc<str>>,
+    pending: Option<TitleRead>,
     confirmed: Option<GrayImage>,
     grade: Option<(Grade, Arc<str>)>,
     unsettled: u32,
+}
+
+impl Slot {
+    fn observe(&mut self, card: &CardSample, matcher: &Matcher) {
+        let spent = self.button == Some(Button::Ready) && card.button == Some(Button::Spent);
+        let reset = self.button == Some(Button::Spent) && card.button == Some(Button::Ready);
+        // Without continuous button evidence a covered name may already have
+        // rerolled. Drop it until a readable name is confirmed.
+        if spent || reset || (card.covered && (card.button.is_none() || self.button.is_none())) {
+            let retired = if spent {
+                self.grade.take().map(|(_, name)| name)
+            } else {
+                None
+            };
+            *self = Self {
+                retired,
+                ..Self::default()
+            };
+        }
+        self.button = card.button;
+        let title = if card.covered {
+            card.heading.as_ref()
+        } else {
+            Some(&card.title)
+        };
+        let Some(title) = title else {
+            self.pending = None;
+            self.unsettled = 0;
+            return;
+        };
+        let ink = text::title_ink(title);
+        let key = text::fingerprint(&ink);
+        if text::similar(self.confirmed.as_ref(), &key) {
+            self.pending = None;
+            self.unsettled = 0;
+            return;
+        }
+
+        let previous = self.pending.take();
+        // Identical binary glyphs have an identical match. If a glow changes
+        // them, read both samples and compare their recognized names.
+        let result = match &previous {
+            Some(read) if read.ink == ink => read.result.clone(),
+            _ => matcher.grade(&ink),
+        };
+        if previous.is_some_and(|read| read.result == result) {
+            match result {
+                Some((grade, name)) if self.retired.as_ref() != Some(&name) => {
+                    self.grade = Some((grade, name));
+                    self.retired = None;
+                    self.confirmed = Some(key);
+                }
+                None if !card.covered => {
+                    self.grade = None;
+                    self.confirmed = Some(key);
+                }
+                _ => {}
+            }
+            self.unsettled = 0;
+        } else {
+            self.pending = Some(TitleRead { ink, result });
+            self.unsettled = self.unsettled.saturating_add(1);
+            if self.unsettled >= UNSETTLED_LIMIT && !card.covered {
+                self.confirmed = None;
+                self.grade = None;
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -96,16 +174,18 @@ pub struct Reader {
     last_boxes: Vec<Rect>,
     slots: Vec<Slot>,
     misses: u32,
-    /// The one card top every badge hangs from.
-    top: Option<u32>,
-    /// The one card size every badge is scaled from.
-    size: Option<(u32, u32)>,
 }
 
 impl Reader {
     pub fn interval_ms(&self) -> u64 {
         if self.last_boxes.is_empty() {
-            1000
+            200
+        } else if self
+            .slots
+            .iter()
+            .all(|slot| slot.confirmed.is_none() && slot.unsettled == 1)
+        {
+            60
         } else {
             250
         }
@@ -114,11 +194,29 @@ impl Reader {
     /// Hover effects and the cursor disturb single samples, so badges survive a
     /// short miss, and a tier is only replaced once a different title reads the
     /// same twice.
-    pub fn observe(
-        &mut self,
-        cards: &[(Rect, GrayImage)],
-        matcher: &Matcher,
-    ) -> Vec<Label> {
+    pub fn observe(&mut self, cards: &[(Rect, GrayImage)], matcher: &Matcher) -> Vec<Label> {
+        let samples: Vec<_> = cards
+            .iter()
+            .map(|(rect, title)| CardSample {
+                rect: *rect,
+                title: title.clone(),
+                covered: false,
+                button: None,
+                heading: None,
+            })
+            .collect();
+        self.observe_cards(&samples, matcher)
+    }
+
+    /// A gap in captures breaks both title confirmation and button continuity.
+    pub fn interrupted(&mut self) {
+        for slot in &mut self.slots {
+            slot.button = None;
+            slot.pending = None;
+        }
+    }
+
+    pub fn observe_cards(&mut self, cards: &[CardSample], matcher: &Matcher) -> Vec<Label> {
         if cards.is_empty() {
             if self.last_boxes.is_empty() {
                 return Vec::new();
@@ -128,56 +226,21 @@ impl Reader {
                 *self = Self::default();
                 return Vec::new();
             }
-            for slot in &mut self.slots {
-                slot.pending = None;
-            }
+            self.interrupted();
             return self.badges();
         }
         self.misses = 0;
-        // A hovered card grows and shifts, so position alone does not reset a
-        // slot; its title decides whether it is still the same augment.
-        if cards.len() != self.last_boxes.len() {
+        if !self
+            .last_boxes
+            .iter()
+            .copied()
+            .eq(cards.iter().map(|card| card.rect))
+        {
             self.slots = (0..cards.len()).map(|_| Slot::default()).collect();
+            self.last_boxes = cards.iter().map(|card| card.rect).collect();
         }
-        self.last_boxes = cards.iter().map(|(rect, _)| *rect).collect();
-        // The median ignores the one hovered card. Small changes are detection
-        // jitter, so the top only follows when the whole row really moves.
-        let median = |value: fn(&Rect) -> u32| {
-            let mut values: Vec<_> = self.last_boxes.iter().map(value).collect();
-            values.sort_unstable();
-            values[values.len() / 2]
-        };
-        let row_top = median(|rect| rect.y);
-        let row_size = (median(|rect| rect.w), median(|rect| rect.h));
-        let jitter = self.last_boxes[0].h / 40;
-        if self.top.is_none_or(|top| top.abs_diff(row_top) > jitter) {
-            self.top = Some(row_top);
-        }
-        // The size follows the same rule, so badges are not redrawn for jitter.
-        if self.size.is_none_or(|(w, h)| {
-            w.abs_diff(row_size.0) > jitter || h.abs_diff(row_size.1) > jitter
-        }) {
-            self.size = Some(row_size);
-        }
-        for((_, title), slot) in cards.iter().zip(&mut self.slots) {
-            let ink = text::title_ink(title);
-            let key = text::fingerprint(&ink);
-            if text::similar(slot.confirmed.as_ref(), &key) {
-                slot.pending = None;
-                slot.unsettled = 0;
-            } else if text::similar(slot.pending.as_ref(), &key) {
-                slot.grade = matcher.grade(&ink);
-                slot.confirmed = Some(key);
-                slot.pending = None;
-                slot.unsettled = 0;
-            } else {
-                slot.pending = Some(key);
-                slot.unsettled += 1;
-                if slot.unsettled >= UNSETTLED_LIMIT {
-                    slot.confirmed = None;
-                    slot.grade = None;
-                }
-            }
+        for (card, slot) in cards.iter().zip(&mut self.slots) {
+            slot.observe(card, matcher);
         }
         self.badges()
     }
@@ -189,12 +252,8 @@ impl Reader {
             .zip(&self.slots)
             .filter_map(|(rect, slot)| {
                 let (grade, name) = slot.grade.as_ref()?;
-                let (w, h) = self.size.unwrap_or((rect.w, rect.h));
-                // Each badge stays centered on its own card.
-                let x = (rect.x + rect.w / 2).saturating_sub(w / 2);
-                let y = self.top.unwrap_or(rect.y);
                 Some(Label {
-                    rect: Rect { x, y, w, h },
+                    rect: *rect,
                     grade: *grade,
                     name: Arc::clone(name),
                 })
@@ -313,7 +372,7 @@ mod tests {
             assert_eq!(tiers(reader.observe(&[], &matcher)), [1, 1, 1]);
         }
         assert!(reader.observe(&[], &matcher).is_empty());
-        assert_eq!(reader.interval_ms(), 1000);
+        assert_eq!(reader.interval_ms(), 200);
     }
 
     #[test]
@@ -333,55 +392,18 @@ mod tests {
     }
 
     #[test]
-    fn a_card_that_grows_keeps_every_badge_at_the_same_height() {
+    fn new_layout_uses_a_fast_confirmation_and_clears_previous_grades() {
         let matcher = matcher();
         let mut reader = settled(&matcher);
-        for card in 0..3 {
-            let mut hovered = row([A, A, A]);
-            hovered[card].0.y -= 40;
-            hovered[card].0.h += 80;
-            hovered[card].0.x -= 20;
-            hovered[card].0.w += 40;
-            let badges = reader.observe(&hovered, &matcher);
-            for (i, label) in badges.iter().enumerate() {
-                let rect = label.rect;
-                assert_eq!((rect.y, rect.w, rect.h), (100, 240, 360));
-                assert_eq!(rect.x, 100 + 300 * i as u32, "badge {i} left its card");
-            }
-            assert_eq!(&*badges[card].name, A);
-            assert_eq!(tiers(badges), [1, 1, 1]);
+        let mut cards = row([B, A, B]);
+        for (rect, _) in &mut cards {
+            rect.x += 100;
         }
-    }
-
-    #[test]
-    fn badge_height_ignores_jitter_and_follows_a_moved_row() {
-        let matcher = matcher();
-        let mut reader = settled(&matcher);
-        let mut shifted = |dy: u32| {
-            let mut cards = row([A, A, A]);
-            for (rect, _) in &mut cards {
-                rect.y += dy;
-            }
-            reader.observe(&cards, &matcher)[0].rect.y
-        };
-        assert_eq!(shifted(5), 100);
-        assert_eq!(shifted(60), 160);
-    }
-
-    #[test]
-    fn badge_size_ignores_jitter_and_follows_a_resized_row() {
-        let matcher = matcher();
-        let mut reader = settled(&matcher);
-        let mut grown = |dw: u32, dh: u32| {
-            let mut cards = row([A, A, A]);
-            for (rect, _) in &mut cards {
-                rect.w += dw;
-                rect.h += dh;
-            }
-            let rect = reader.observe(&cards, &matcher)[0].rect;
-            (rect.w, rect.h)
-        };
-        assert_eq!(grown(4, 6), (240, 360));
-        assert_eq!(grown(60, 90), (300, 450));
+        assert!(reader.observe(&cards, &matcher).is_empty());
+        assert_eq!(reader.interval_ms(), 60);
+        let badges = reader.observe(&cards, &matcher);
+        assert_eq!(badges[0].rect, cards[0].0);
+        assert_eq!(tiers(badges), [4, 1, 4]);
+        assert_eq!(reader.interval_ms(), 250);
     }
 }
