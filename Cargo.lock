@@ -260,6 +260,7 @@ name = "augment-overlay"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",
+ "ab_glyph_rasterizer",
  "image",
  "windows-sys 0.61.2",
 ]
@@ -1883,6 +1884,7 @@ dependencies = [
  "byteorder-lite",
  "moxcms",
  "num-traits",
+ "png",
 ]
 
 [[package]]

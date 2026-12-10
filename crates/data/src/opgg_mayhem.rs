@@ -111,6 +111,8 @@ struct AugmentRow {
     name: Option<String>,
     tier: u8,
     popular: f64,
+    #[serde(default)]
+    performance: Option<f64>,
     rarity: Option<u8>,
     desc: Option<String>,
     tooltip: Option<String>,
@@ -133,7 +135,30 @@ pub struct MayhemAugment {
     top_champions: Vec<RecommendedChampion>,
     #[serde(skip)]
     popular: f64,
+    /// 1-based pick-rate position among every augment OP.GG lists for the page.
+    #[serde(skip)]
+    pick_rank: u16,
+    #[serde(skip)]
+    pick_total: u16,
+    /// Same position by OP.GG's performance score; 0 when it has none.
+    #[serde(skip)]
+    performance_rank: u16,
+    #[serde(skip)]
+    performance_total: u16,
 }
+
+/// One augment as the in-game overlay needs it.
+pub struct OverlayAugment {
+    pub name: String,
+    pub tier: u8,
+    pub pick_rank: u16,
+    pub pick_total: u16,
+    pub performance_rank: u16,
+    pub performance_total: u16,
+}
+
+/// The in-app lists show S through D (tiers 1..=5); only the overlay shows E.
+const LOWEST_LISTED_TIER: u8 = 5;
 
 /// OP.GG가 전용 그림 없는 증강에 넣는 기본 그림은 가끔 등급과 색이 다르다(예: 실버인데 _Gold).
 fn generic_icon_for_rarity(url: String, rarity: &str) -> String {
@@ -162,13 +187,32 @@ fn augments(payload: &str, overview: Option<&[MayhemChampionRow]>) -> Result<Vec
     {
         return Err(Error::Invalid);
     }
+    // Ranked before filtering, so hidden rows still count.
+    let mut by_pick: Vec<usize> = (0..rows.len()).collect();
+    by_pick.sort_by(|&a, &b| rows[b].popular.total_cmp(&rows[a].popular));
+    let mut ranks = vec![0; rows.len()];
+    for (position, index) in by_pick.into_iter().enumerate() {
+        ranks[index] = position as u16 + 1;
+    }
+    let pick_total = rows.len() as u16;
+    let mut by_performance: Vec<(usize, f64)> = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| Some((index, row.performance?)))
+        .collect();
+    by_performance.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let performance_total = by_performance.len() as u16;
+    let mut performance_ranks = vec![0; rows.len()];
+    for (position, (index, _)) in by_performance.into_iter().enumerate() {
+        performance_ranks[index] = position as u16 + 1;
+    }
     let mut result = Vec::new();
-    for row in rows {
+    for ((row, pick_rank), performance_rank) in rows.into_iter().zip(ranks).zip(performance_ranks) {
         let Some(name) = row.name.filter(|name| !name.trim().is_empty()) else {
             continue;
         };
-        // The UI shows the five grades S through D. OP.GG also publishes E.
-        if row.tier >= 5 {
+        // OP.GG publishes six grades, S through E.
+        if row.tier > 5 {
             continue;
         }
         let rarity = match row.rarity {
@@ -228,6 +272,10 @@ fn augments(payload: &str, overview: Option<&[MayhemChampionRow]>) -> Result<Vec
                 .map(|url| generic_icon_for_rarity(url, rarity)),
             top_champions,
             popular: row.popular,
+            pick_rank,
+            pick_total,
+            performance_rank,
+            performance_total,
         });
     }
     if result.is_empty() {
@@ -254,7 +302,9 @@ fn overview_augments(payload: &str) -> Result<MayhemList<MayhemAugment>> {
     let roster = champions(payload)
         .map(|list| list.entries)
         .unwrap_or_default();
-    Ok(MayhemList::new(patch, augments(payload, Some(&roster))?))
+    let mut list = augments(payload, Some(&roster))?;
+    list.retain(|augment| augment.tier <= LOWEST_LISTED_TIER);
+    Ok(MayhemList::new(patch, list))
 }
 
 #[derive(Clone, Serialize)]
@@ -399,7 +449,7 @@ fn champion_augments(payload: &str, key: &str) -> Result<Vec<MayhemAugment>> {
 }
 
 impl Opgg {
-    pub async fn mayhem_overlay_tiers(&self, champion_id: u32) -> Result<Vec<(String, u8)>> {
+    pub async fn mayhem_overlay_tiers(&self, champion_id: u32) -> Result<Vec<OverlayAugment>> {
         let list = self.mayhem_champions(None).await?;
         let champion = list
             .entries
@@ -407,10 +457,20 @@ impl Opgg {
             .find(|row| row.champion_id == champion_id)
             .ok_or(Error::Invalid)?;
         let rows = self
-            .mayhem_champion_augments(champion.key, Some(list.patch))
+            .all_champion_augments(champion.key, Some(list.patch))
             .await?
             .unwrap_or_default();
-        Ok(rows.into_iter().map(|row| (row.name, row.tier)).collect())
+        Ok(rows
+            .into_iter()
+            .map(|row| OverlayAugment {
+                name: row.name,
+                tier: row.tier,
+                pick_rank: row.pick_rank,
+                pick_total: row.pick_total,
+                performance_rank: row.performance_rank,
+                performance_total: row.performance_total,
+            })
+            .collect())
     }
 
     pub async fn mayhem_champions(
@@ -469,6 +529,18 @@ impl Opgg {
     }
 
     pub async fn mayhem_champion_augments(
+        &self,
+        key: String,
+        patch: Option<String>,
+    ) -> Result<Option<Vec<MayhemAugment>>> {
+        let mut augments = self.all_champion_augments(key, patch).await?;
+        if let Some(augments) = &mut augments {
+            augments.retain(|augment| augment.tier <= LOWEST_LISTED_TIER);
+        }
+        Ok(augments)
+    }
+
+    async fn all_champion_augments(
         &self,
         key: String,
         patch: Option<String>,
@@ -838,8 +910,17 @@ mod tests {
             rows.iter()
                 .map(|r| (r.augment_id, r.tier))
                 .collect::<Vec<_>>(),
-            [(3150, 1), (1238, 1), (1072, 5)]
+            [(3150, 1), (1238, 1), (1072, 5), (1051, 6)]
         );
+        // Ranks count every listed augment, including any dropped.
+        assert_eq!(
+            rows.iter()
+                .map(|r| (r.pick_rank, r.pick_total))
+                .collect::<Vec<_>>(),
+            [(1, 5), (2, 5), (3, 5), (4, 5)]
+        );
+        assert!(rows.iter().all(|r| r.performance_total == 5));
+        assert!(rows.iter().all(|r| (1..=5).contains(&r.performance_rank)));
         assert_eq!(rows[1].rarity, "gold");
         assert_eq!(
             generic_icon_for_rarity(
@@ -866,6 +947,11 @@ mod tests {
                 .iter()
                 .all(|row| row.icon.is_none())
         );
-        assert!(augments(&payload.replace("\"rarity\":4", "\"rarity\":7"), None).is_err());
+        // Rows with an unknown rarity are dropped; only the E row has another one.
+        let unknown = augments(&payload.replace("\"rarity\":4", "\"rarity\":7"), None).unwrap();
+        assert_eq!(
+            unknown.iter().map(|r| r.augment_id).collect::<Vec<_>>(),
+            [1051]
+        );
     }
 }

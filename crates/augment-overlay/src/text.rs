@@ -1,3 +1,5 @@
+use crate::Grade;
+use std::sync::Arc;
 use ab_glyph::{Font, FontRef, ScaleFont, point};
 use image::{
     GrayImage, Luma,
@@ -99,6 +101,17 @@ fn render(font: &FontRef<'_>, name: &str) -> GrayImage {
     ink(&tile, |_| 104)
 }
 
+#[cfg(test)]
+pub(super) fn title_image(name: &str) -> GrayImage {
+    let font =
+        FontRef::try_from_slice(include_bytes!("../assets/SpoqaHanSansNeo-Regular.ttf")).unwrap();
+    let title = render(&font, name);
+    // A captured title strip has background above and below the letters.
+    let mut strip = GrayImage::new(title.width(), title.height() + 8);
+    imageops::replace(&mut strip, &title, 0, 4);
+    strip
+}
+
 fn normalized(mask: &GrayImage) -> Option<GrayImage> {
     if mask.is_empty() {
         return None;
@@ -122,36 +135,38 @@ fn vector(mask: &GrayImage) -> Vec<f32> {
 }
 
 pub struct Matcher {
-    templates: Vec<(GrayImage, u8)>,
+    templates: Vec<(GrayImage, Grade, Arc<str>)>,
 }
 
 impl Matcher {
     /// Render the current champion's localized names once per game.
-    pub fn new(rows: &[(String, u8)]) -> Option<Self> {
+    pub fn new(rows: &[(String, Grade)]) -> Option<Self> {
         let font = FontRef::try_from_slice(include_bytes!("../assets/SpoqaHanSansNeo-Regular.ttf"))
             .ok()?;
         let templates: Vec<_> = rows
             .iter()
-            .filter_map(|(name, tier)| normalized(&render(&font, name)).map(|tile| (tile, *tier)))
+            .filter_map(|(name, grade)| {
+                normalized(&render(&font, name)).map(|tile| (tile, *grade, Arc::from(name.as_str())))
+            })
             .collect();
         (!templates.is_empty()).then_some(Self { templates })
     }
 
-    pub(super) fn tier(&self, mask: &GrayImage) -> Option<u8> {
+    pub(super) fn grade(&self, mask: &GrayImage) -> Option<(Grade, Arc<str>)> {
         let query = normalized(mask)?;
         let q = vector(&query);
         let width = query.width();
         let mut candidates: Vec<_> = self
             .templates
             .iter()
-            .map(|(tile, tier)| {
+            .map(|(tile, grade, name)| {
                 let ratio = tile.width().min(width) as f32 / tile.width().max(width) as f32;
-                (ratio * ratio, tile, *tier)
+                (ratio * ratio, tile, (*grade, name))
             })
             .collect();
         candidates.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
-        let (mut first, mut second, mut best) = (-2., -2., 0);
-        for (penalty, tile, tier) in candidates {
+        let (mut first, mut second, mut best) = (-2., -2., None);
+        for (penalty, tile, grade) in candidates {
             if penalty < second {
                 break;
             }
@@ -165,11 +180,12 @@ impl Matcher {
             if score > first {
                 second = first;
                 first = score;
-                best = tier;
+                best = Some(grade);
             } else if score > second {
                 second = score;
             }
         }
-        (first >= 0.30 && first - second >= 0.07).then_some(best)
+        best.filter(|_| first >= 0.30 && first - second >= 0.07)
+            .map(|(grade, name)| (grade, Arc::clone(name)))
     }
 }

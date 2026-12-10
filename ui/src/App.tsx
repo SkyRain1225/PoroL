@@ -535,6 +535,7 @@ const autoItemKey = 'porol.autoItemSet';
 const autoSpellKey = 'porol.autoSpell';
 const overlayKey = 'porol.overlay.v2';
 const skillOverlayKey = 'porol.skillOverlay.v2';
+const augmentOverlayKey = 'porol.augmentOverlay';
 const autoAcceptKey = 'porol.autoAccept.v2';
 const autoAcceptDelayKey = 'porol.autoAcceptDelay';
 const autoUpdateKey = 'porol.autoUpdateEnabled';
@@ -745,6 +746,14 @@ export function App({
     try { window.localStorage.setItem(skillOverlayKey, skillOverlay ? '1' : '0'); }
     catch { /* 이번 실행에서만 유지 */ }
   }, [skillOverlay]);
+  const [augmentOverlay, setAugmentOverlay] = useState(() => {
+    try { return window.localStorage.getItem(augmentOverlayKey) !== '0'; }
+    catch { return true; }
+  });
+  useEffect(() => {
+    try { window.localStorage.setItem(augmentOverlayKey, augmentOverlay ? '1' : '0'); }
+    catch { /* 이번 실행에서만 유지 */ }
+  }, [augmentOverlay]);
   // 오버레이 전체 스위치가 꺼져 있으면 개별 기능은 선택값만 남기고 표시하지 않는다.
   const [overlayEnabled, setOverlayEnabled] = useState(() => {
     try { return window.localStorage.getItem(overlayKey) !== '0'; }
@@ -759,8 +768,8 @@ export function App({
   }, [canAutoApply, overlayEnabled, skillOverlay]);
 
   useEffect(() => {
-    if (canAutoApply) invoke('set_augment_overlay_enabled', { enabled: overlayEnabled }).catch(() => {});
-  }, [canAutoApply, overlayEnabled]);
+    if (canAutoApply) invoke('set_augment_overlay_enabled', { enabled: overlayEnabled && augmentOverlay }).catch(() => {});
+  }, [canAutoApply, overlayEnabled, augmentOverlay]);
 
   const submitItemRequest = useCallback((request: ItemSetRequest) => {
     const pick = activeLcuPick.current;
@@ -1178,6 +1187,7 @@ export function App({
     <PickReturnContext.Provider value={{
       go: canReturnToPick ? returnToPick : () => openPage('live'),
       current: viewingPick || sidebarPage === 'live',
+      active: canReturnToPick,
     }}>
     <span className="build-sr-only" role="status">{champSelecting ? '챔피언 선택 중' : ''}</span>
     {!detailOpen && <TitleBar crumbs={settingsOpen ? ['설정'] : teamOpen ? ['팀 나누기'] : sidebarPage === 'live' ? ['실시간 픽'] : listCrumbs} />}
@@ -1309,6 +1319,16 @@ export function App({
                 </div>
                 <button type="button" role="switch" className="settings-switch" aria-checked={skillOverlay} disabled={!overlayEnabled}
                   aria-labelledby="skill-overlay-label" aria-describedby="skill-overlay-desc" onClick={() => setSkillOverlay(on => !on)}>
+                  <span className="settings-switch-thumb" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="settings-row" data-off={overlayEnabled ? undefined : ''}>
+                <div className="settings-text">
+                  <span id="augment-overlay-label" className="settings-label">칼바람 증강 티어</span>
+                  <span id="augment-overlay-desc" className="settings-desc">아수라장에서 증강을 고를 때 카드마다 티어를 표시합니다.</span>
+                </div>
+                <button type="button" role="switch" className="settings-switch" aria-checked={augmentOverlay} disabled={!overlayEnabled}
+                  aria-labelledby="augment-overlay-label" aria-describedby="augment-overlay-desc" onClick={() => setAugmentOverlay(on => !on)}>
                   <span className="settings-switch-thumb" aria-hidden="true" />
                 </button>
               </div>

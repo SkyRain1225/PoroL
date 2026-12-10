@@ -358,8 +358,12 @@ button:focus-visible {
 }
 
 .tier-sidebar-live circle {
-  fill: var(--accent);
+  fill: currentColor;
   stroke: none;
+}
+
+.tier-sidebar-live circle.is-active {
+  fill: var(--accent);
 }
 
 .tier-sidebar .tier-sidebar-live:hover,

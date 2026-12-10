@@ -17,16 +17,6 @@ impl Rect {
             h: (self.h as f32 * 0.072).round().max(2.) as u32,
         }
     }
-
-    pub(super) fn near(self, other: Self) -> bool {
-        let tolerance = (self.w as f32 * 0.065).max(3.) as u32;
-        self.x
-            .abs_diff(other.x)
-            .max(self.y.abs_diff(other.y))
-            .max((self.x + self.w).abs_diff(other.x + other.w))
-            .max((self.y + self.h).abs_diff(other.y + other.h))
-            <= tolerance
-    }
 }
 
 pub fn preview_size(w: u32, h: u32) -> (u32, u32) {

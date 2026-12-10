@@ -36,7 +36,9 @@ type LobbyState = tokio::sync::Mutex<lcu::lobby::LobbyReader>;
 enum TeamLobby {
     Offline,
     NoLobby,
-    Ready { participants: Vec<lcu::lobby::Participant> },
+    Ready {
+        participants: Vec<lcu::lobby::Participant>,
+    },
 }
 
 #[tauri::command]

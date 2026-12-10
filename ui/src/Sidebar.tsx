@@ -14,8 +14,8 @@ const modes = [
 
 export const aramIconUrl = aramIcon;
 
-/** 챔프 선택·게임 중에만 값이 있다. current는 이미 내 픽 빌드를 보는 중. */
-export const PickReturnContext = createContext<{ go: () => void; current: boolean } | null>(null);
+/** active는 챔프 선택·게임에서 넘어온 픽이 있음. current는 이미 내 픽 빌드를 보는 중. */
+export const PickReturnContext = createContext<{ go: () => void; current: boolean; active: boolean } | null>(null);
 
 export function Sidebar({ mode, aramDisabled, onModeChange, team = false, onTeam, settings = false, onSettings }: {
   mode: TierMode;
@@ -51,7 +51,7 @@ export function Sidebar({ mode, aramDisabled, onModeChange, team = false, onTeam
           <svg viewBox="2 2 20 20" width="28" height="28" aria-hidden="true" fill="none" stroke="currentColor"
             strokeWidth="1.5" strokeLinecap="round">
             <path d="M8.5 8.5a5 5 0 0 0 0 7m7-7a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8m12.8-12.8a9 9 0 0 1 0 12.8" />
-            <circle cx="12" cy="12" r="2.25" />
+            <circle cx="12" cy="12" r="2.25" className={live.active ? 'is-active' : undefined} />
           </svg>
           <span className="tier-sidebar-tip" aria-hidden="true">실시간 픽</span>
         </button>

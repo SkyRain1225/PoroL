@@ -17,7 +17,7 @@ mod worker {
     use super::Overlay;
     use crate::skill_overlay::Game;
     use augment_overlay::{
-        Matcher, Reader, Rect,
+        Grade, Label, Matcher, Reader,
         windows::{GameWindow, present},
     };
     use data::opgg::Opgg;
@@ -76,11 +76,26 @@ mod worker {
             }
         };
         let matcher = loop {
-            if let Ok(rows) = app.state::<Opgg>().mayhem_overlay_tiers(champion).await
-                && let Ok(Some(matcher)) =
+            if let Ok(augments) = app.state::<Opgg>().mayhem_overlay_tiers(champion).await {
+                let rows: Vec<_> = augments
+                    .into_iter()
+                    .map(|augment| {
+                        let grade = Grade {
+                            tier: augment.tier,
+                            pick_rank: augment.pick_rank,
+                            pick_total: augment.pick_total,
+                            performance_rank: augment.performance_rank,
+                            performance_total: augment.performance_total,
+                            best: false,
+                        };
+                        (augment.name, grade)
+                    })
+                    .collect();
+                if let Ok(Some(matcher)) =
                     tokio::task::spawn_blocking(move || Matcher::new(&rows)).await
-            {
-                break Arc::new(matcher);
+                {
+                    break Arc::new(matcher);
+                }
             }
             sleep(Duration::from_secs(30)).await;
         };
@@ -94,7 +109,8 @@ mod worker {
                 let badges = if let Some(cards) = cards {
                     reader.observe(&cards, &matcher)
                 } else {
-                    reader = Reader::default();
+                    // Alt-tab: hide, but keep what was read so the badges
+                    // return on the first capture after the game is focused.
                     window = None;
                     Vec::new()
                 };
@@ -105,15 +121,21 @@ mod worker {
                 return;
             };
             reader = updated;
+            // Checking focus is cheap, so look for the return more often.
+            let wait = if window.is_some() {
+                reader.interval_ms()
+            } else {
+                200
+            };
             if visible || !badges.is_empty() {
                 visible = !badges.is_empty();
                 display(app, window, badges).await;
             }
-            sleep(Duration::from_millis(reader.interval_ms())).await;
+            sleep(Duration::from_millis(wait)).await;
         }
     }
 
-    async fn display(app: &AppHandle, game: Option<GameWindow>, badges: Vec<(Rect, u8)>) {
+    async fn display(app: &AppHandle, game: Option<GameWindow>, badges: Vec<Label>) {
         let (done, wait) = oneshot::channel();
         if app
             .run_on_main_thread(move || {

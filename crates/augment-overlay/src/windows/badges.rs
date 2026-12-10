@@ -1,22 +1,35 @@
 use super::GameWindow;
-use crate::Rect;
+use crate::{Grade, Label, render};
 use std::{
     cell::RefCell,
+    ffi::c_void,
     ptr::{null, null_mut},
+    sync::Arc,
 };
 use windows_sys::{
     Win32::{
-        Foundation::HWND,
-        Graphics::Gdi::{DEFAULT_GUI_FONT, GetStockObject},
-        System::SystemServices::{SS_CENTER, SS_CENTERIMAGE},
+        Foundation::{HWND, POINT, SIZE},
+        Graphics::Gdi::{
+            AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
+            CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC,
+            ReleaseDC, SelectObject,
+        },
         UI::WindowsAndMessaging::*,
     },
     core::w,
 };
 
+/// What a badge window currently shows; it is only redrawn when this changes.
+#[derive(PartialEq)]
+struct Drawn {
+    grade: Grade,
+    name: Arc<str>,
+    scale: u32,
+}
+
 struct Badge {
     hwnd: HWND,
-    tier: u8,
+    drawn: Option<Drawn>,
 }
 
 impl Drop for Badge {
@@ -32,9 +45,67 @@ thread_local! {
     static BADGES: RefCell<Vec<Badge>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Copies a premultiplied bitmap into the layered window, which gives it
+/// per-pixel transparency, and moves it to `(x, y)`.
+///
+/// SAFETY: `hwnd` is a live `WS_EX_LAYERED` window owned by this thread that
+/// never had `SetLayeredWindowAttributes` called on it.
+unsafe fn update(hwnd: HWND, x: i32, y: i32, bitmap: &render::Bitmap) -> bool {
+    let header = BITMAPINFOHEADER {
+        biSize: size_of::<BITMAPINFOHEADER>() as u32,
+        biWidth: bitmap.width as i32,
+        // Negative height: rows run top-down like the bitmap.
+        biHeight: -(bitmap.height as i32),
+        biPlanes: 1,
+        biBitCount: 32,
+        biCompression: BI_RGB,
+        ..Default::default()
+    };
+    let info = BITMAPINFO {
+        bmiHeader: header,
+        ..Default::default()
+    };
+    unsafe {
+        let screen = GetDC(null_mut());
+        let memory = CreateCompatibleDC(screen);
+        let mut bits: *mut c_void = null_mut();
+        let dib = CreateDIBSection(memory, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        let mut ok = false;
+        if !memory.is_null() && !dib.is_null() && !bits.is_null() {
+            // A 32bpp DIB has no row padding, so the buffers match byte for byte.
+            std::ptr::copy_nonoverlapping(bitmap.bgra.as_ptr(), bits.cast(), bitmap.bgra.len());
+            let previous = SelectObject(memory, dib);
+            let origin = POINT { x: 0, y: 0 };
+            let position = POINT { x, y };
+            let size = SIZE {
+                cx: bitmap.width as i32,
+                cy: bitmap.height as i32,
+            };
+            let blend = BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                BlendFlags: 0,
+                SourceConstantAlpha: 255,
+                AlphaFormat: AC_SRC_ALPHA as u8,
+            };
+            ok = UpdateLayeredWindow(
+                hwnd, screen, &position, &size, memory, &origin, 0, &blend, ULW_ALPHA,
+            ) != 0;
+            SelectObject(memory, previous);
+        }
+        if !dib.is_null() {
+            DeleteObject(dib);
+        }
+        if !memory.is_null() {
+            DeleteDC(memory);
+        }
+        ReleaseDC(null_mut(), screen);
+        ok
+    }
+}
+
 /// Called on Tauri's UI thread. Recheck the game and its origin after recognition,
 /// so a queued update cannot place labels on a different foreground window.
-pub fn present(target: Option<GameWindow>, cards: &[(Rect, u8)]) {
+pub fn present(target: Option<GameWindow>, cards: &[Label]) {
     BADGES.with_borrow_mut(|badges| {
         let Some(game) =
             target.filter(|g| !cards.is_empty() && Some(*g) == GameWindow::foreground())
@@ -43,11 +114,9 @@ pub fn present(target: Option<GameWindow>, cards: &[(Rect, u8)]) {
             return;
         };
         badges.truncate(cards.len());
-        for (i, (rect, tier)) in cards.iter().enumerate() {
-            let w = (rect.w / 3).clamp(58, 140) as i32;
-            let h = (rect.h / 15).clamp(22, 44) as i32;
-            let x = game.x + rect.x as i32 + (rect.w as i32 - w) / 2;
-            let y = game.y + rect.y.saturating_sub(h as u32 + 3) as i32;
+        for (i, label) in cards.iter().enumerate() {
+            let (x, y, scale) = render::place(label.rect);
+            let (x, y) = (game.x + x, game.y + y);
             // SAFETY: STATIC is a built-in class. These layered, non-activating
             // popups pass mouse input to the game, including directly over text.
             unsafe {
@@ -56,11 +125,11 @@ pub fn present(target: Option<GameWindow>, cards: &[(Rect, u8)]) {
                         WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
                         w!("STATIC"),
                         null(),
-                        WS_POPUP | SS_CENTER | SS_CENTERIMAGE,
+                        WS_POPUP,
                         x,
                         y,
-                        w,
-                        h,
+                        1,
+                        1,
                         null_mut(),
                         null_mut(),
                         null_mut(),
@@ -69,34 +138,21 @@ pub fn present(target: Option<GameWindow>, cards: &[(Rect, u8)]) {
                     if hwnd.is_null() {
                         break;
                     }
-                    let badge = Badge {
-                        hwnd,
-                        tier: u8::MAX,
-                    };
-                    if SetLayeredWindowAttributes(hwnd, 0, 245, LWA_ALPHA) == 0 {
-                        break;
-                    }
-                    SendMessageW(
-                        hwnd,
-                        WM_SETFONT,
-                        GetStockObject(DEFAULT_GUI_FONT) as usize,
-                        0,
-                    );
-                    badges.push(badge);
+                    badges.push(Badge { hwnd, drawn: None });
                 }
                 let badge = &mut badges[i];
-                if badge.tier != *tier {
-                    let label = match tier {
-                        0 => w!("OP 티어"),
-                        1 => w!("S 티어"),
-                        2 => w!("A 티어"),
-                        3 => w!("B 티어"),
-                        4 => w!("C 티어"),
-                        5 => w!("D 티어"),
-                        _ => w!("기타"),
-                    };
-                    SetWindowTextW(badge.hwnd, label);
-                    badge.tier = *tier;
+                let drawn = Drawn {
+                    grade: label.grade,
+                    name: Arc::clone(&label.name),
+                    scale: scale.to_bits(),
+                };
+                if badge.drawn.as_ref() != Some(&drawn) {
+                    let bitmap = render::render(&label.grade, &label.name, scale);
+                    if !update(badge.hwnd, x, y, &bitmap) {
+                        badges.truncate(i);
+                        break;
+                    }
+                    badge.drawn = Some(drawn);
                 }
                 // A fast Alt+Tab can change Z order between two samples while
                 // leaving both the foreground HWND and the badge bounds identical.
@@ -105,9 +161,9 @@ pub fn present(target: Option<GameWindow>, cards: &[(Rect, u8)]) {
                     HWND_TOPMOST,
                     x,
                     y,
-                    w,
-                    h,
-                    SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
                 ) == 0
                 {
                     badges.truncate(i);

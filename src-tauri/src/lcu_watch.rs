@@ -171,7 +171,14 @@ impl Selection {
             if self.last != Some(pick) {
                 let replay = self.replay == Some(pick);
                 if app
-                    .emit("lcu-champ-select", PickEvent { pick, revision, replay })
+                    .emit(
+                        "lcu-champ-select",
+                        PickEvent {
+                            pick,
+                            revision,
+                            replay,
+                        },
+                    )
                     .is_ok()
                 {
                     self.last = Some(pick);
