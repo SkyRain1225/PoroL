@@ -282,6 +282,7 @@ async fn watch(
     let mut connection: Option<Connection> = None;
     let mut selection = Selection::default();
     let mut reported_phase = None;
+    let mut reported_error: Option<String> = None;
     let mut preference = app.state::<crate::autolaunch::Preference>().subscribe();
     if preference.wait_for(Option::is_some).await.is_err() {
         return;
@@ -331,13 +332,18 @@ async fn watch(
                                 crate::autolaunch::open(&app);
                             }
                         }
-                        if selection
-                            .poll(&app, &c.client, &phase, &overlay)
-                            .await
-                            .is_err()
-                        {
-                            overlay.invalidate_pick();
-                            selection.update_bench(&app, None);
+                        match selection.poll(&app, &c.client, &phase, &overlay).await {
+                            Ok(()) => reported_error = None,
+                            Err(error) => {
+                                // 화면에는 안 보이는 실패라 이유가 바뀔 때만 로그에 남긴다.
+                                let error = error.to_string();
+                                if reported_error.as_ref() != Some(&error) {
+                                    eprintln!("[champ-select] poll failed in {phase}: {error}");
+                                    reported_error = Some(error);
+                                }
+                                overlay.invalidate_pick();
+                                selection.update_bench(&app, None);
+                            }
                         }
                         report_phase(&app, &mut reported_phase, Some(&phase));
                         if let Ok(Some(remaining)) = c.poll_ready_check(&phase, &settings).await {

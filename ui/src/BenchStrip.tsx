@@ -67,6 +67,16 @@ export function BenchStrip({ bench, aramChampions, mayhemChampions, gameData, sw
       orbit?.cancel();
     };
   }, []);
+  // 대기 중 초상화의 어둠은 클라이언트 타이머에 맞춰 시계 방향으로 걷힌다.
+  const endsAt = bench.wait?.endsAt;
+  const totalMs = bench.wait?.totalMs;
+  useEffect(() => {
+    if (endsAt == null || totalMs == null) return;
+    const sweep = slots.current?.animate([{ '--bench-wait': '0deg' }, { '--bench-wait': '360deg' }],
+      { duration: totalMs, fill: 'forwards' });
+    if (sweep) sweep.currentTime = Math.min(Math.max(totalMs - (endsAt - Date.now()), 0), totalMs);
+    return () => sweep?.cancel();
+  }, [endsAt, totalMs]);
   const toggle = () => {
     localStorage.setItem(hiddenKey, hidden ? '0' : '1');
     setHidden(!hidden);
@@ -80,7 +90,8 @@ export function BenchStrip({ bench, aramChampions, mayhemChampions, gameData, sw
         </svg>
         {hidden && '대기석 열기'}
       </button>
-      <fieldset ref={slots} className="bench-slots" aria-label="교체 가능한 챔피언" disabled={swapping} data-hidden={hidden || undefined}>
+      <fieldset ref={slots} className="bench-slots" aria-label="교체 가능한 챔피언" disabled={swapping} data-hidden={hidden || undefined}
+        data-waiting={!bench.swappable || undefined}>
         {Array.from({ length: slotCount }, (_, index) => {
           const champion = bench.champions[index];
           if (!champion) return <span key={`empty-${index}`} className="bench-empty" aria-hidden="true" />;
@@ -93,7 +104,12 @@ export function BenchStrip({ bench, aramChampions, mayhemChampions, gameData, sw
           const winRate = aram?.win_rate;
           return (
             <AugmentTooltip key={championId} text={name} anchorClassName="bench-slot" tooltipClassName="arena-tooltip bench-tooltip"
-              button={{ championId, ariaLabel: `${name}(으)로 교체`, onClick: () => onSwap(championId) }}>
+              button={{
+                championId,
+                ariaLabel: bench.swappable ? `${name}(으)로 교체` : `${name}, 팀이 모두 고르면 교체 가능`,
+                // disabled로 막으면 툴팁도 사라져서 클릭만 무시한다.
+                onClick: () => { if (bench.swappable) onSwap(championId); },
+              }}>
               <span className="bench-portrait" data-tier={tier}>
                 <img className="champion-portrait" src={portraitUrl(championId)} alt="" width={44} height={44}
                   onError={recoverPortrait} />

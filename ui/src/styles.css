@@ -4409,7 +4409,8 @@ html[data-champ-select=""] .title-bar::after {
 
 @media (prefers-reduced-motion: no-preference) {
   /* 화면을 전환해 상단바가 다시 그려져도 확정 점등은 반복하지 않는다. */
-  html[data-champ-select="locked"]::after {
+  html[data-champ-select="locked"]::after,
+  .pick-flash {
     content: '';
     position: fixed;
     inset: calc(var(--title-bar-height) - 0.1875rem) 0 auto;
@@ -4836,6 +4837,28 @@ html[data-champ-select=""] .title-bar::after {
 }
 .bench-slot:focus-visible { outline: 2px solid var(--accent); }
 .bench-slot:disabled { opacity: 0.55; cursor: default; }
+/* 팀이 고르는 동안: 교체는 안 되지만 티어 툴팁은 볼 수 있다. */
+@property --bench-wait {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 0deg;
+}
+.bench-slots[data-waiting] .bench-slot { cursor: default; }
+.bench-bar .bench-slots[data-waiting] .bench-slot:enabled:hover { background: transparent; }
+.bench-bar .bench-slots[data-waiting] .bench-slot:enabled:active {
+  border-color: transparent;
+  background: transparent;
+  transform: none;
+  scale: 1;
+}
+.bench-slots[data-waiting] .bench-portrait::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(transparent var(--bench-wait), #000000b8 0);
+  pointer-events: none;
+}
 
 .bench-portrait,
 .bench-empty {

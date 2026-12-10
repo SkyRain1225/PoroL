@@ -62,6 +62,22 @@ async fn team_lobby(
     }
 }
 
+/// 실시간 화면의 "다시 감지"가 게임 중일 때 쓴다. 읽기만 한다.
+#[tauri::command]
+async fn in_game_pick(
+    install: State<'_, LolInstall>,
+) -> Result<Option<lcu::ChampSelectPick>, &'static str> {
+    let unavailable = "게임 정보를 확인할 수 없습니다.";
+    let credentials = lcu::read_lockfile(&install.folder().join("lockfile"))
+        .map_err(|_| unavailable)?
+        .ok_or(unavailable)?;
+    lcu::LcuClient::new(credentials)
+        .map_err(|_| unavailable)?
+        .in_game_pick()
+        .await
+        .map_err(|_| unavailable)
+}
+
 #[tauri::command]
 fn set_auto_accept(enabled: bool, delay_secs: i64, state: State<'_, AutoAcceptSettings>) {
     state.send_replace(lcu::ready_check::AutoAccept::new(enabled, delay_secs));
@@ -730,6 +746,7 @@ pub fn run() -> tauri::Result<()> {
             autolaunch::set_auto_launch,
             set_auto_accept,
             bench_swap,
+            in_game_pick,
             team_lobby,
             augment_watch::set_augment_overlay_enabled,
             skill_overlay::set_skill_overlay_enabled,

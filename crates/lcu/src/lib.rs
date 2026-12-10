@@ -167,6 +167,31 @@ impl LcuClient {
         decode(self.get("/lol-gameflow/v1/session").await?).await
     }
 
+    /// 게임 중 내 챔피언(과 협곡 라인). 대상 모드가 아니면 `None`.
+    pub async fn in_game_pick(&self) -> Result<Option<ChampSelectPick>> {
+        let session: serde_json::Value =
+            decode(self.get("/lol-gameflow/v1/session").await?).await?;
+        let mode: GameflowSession =
+            serde::Deserialize::deserialize(&session).map_err(|_| LcuError::SessionUnavailable)?;
+        let Some(mode) = mode.kind() else {
+            return Ok(None);
+        };
+        #[derive(serde::Deserialize)]
+        struct Identity {
+            puuid: String,
+        }
+        let local: Identity = decode(self.get("/lol-summoner/v1/current-summoner").await?).await?;
+        let champion_id =
+            in_game_champion(&session, &local.puuid).ok_or(LcuError::SessionUnavailable)?;
+        Ok(Some(ChampSelectPick {
+            mode,
+            champion_id,
+            lane: (mode == GameKind::Rift)
+                .then(|| in_game_lane(&session, &local.puuid))
+                .flatten(),
+        }))
+    }
+
     /// Recover the local champion when PoroL starts after champion selection.
     pub async fn in_game_mayhem_champion(&self) -> Result<Option<u32>> {
         let session: serde_json::Value =
@@ -273,6 +298,26 @@ impl LcuClient {
     }
 }
 
+fn in_game_lane(session: &serde_json::Value, puuid: &str) -> Option<PickLane> {
+    let player = ["teamOne", "teamTwo"]
+        .iter()
+        .filter_map(|team| session["gameData"][*team].as_array())
+        .flatten()
+        .find(|player| player["puuid"].as_str() == Some(puuid))?;
+    match player["selectedPosition"]
+        .as_str()?
+        .to_ascii_uppercase()
+        .as_str()
+    {
+        "TOP" => Some(PickLane::Top),
+        "JUNGLE" => Some(PickLane::Jungle),
+        "MIDDLE" => Some(PickLane::Mid),
+        "BOTTOM" => Some(PickLane::Bottom),
+        "UTILITY" => Some(PickLane::Support),
+        _ => None,
+    }
+}
+
 fn in_game_champion(session: &serde_json::Value, puuid: &str) -> Option<u32> {
     if puuid.is_empty() {
         return None;
@@ -299,6 +344,24 @@ async fn decode<T: serde::de::DeserializeOwned>(response: reqwest::Response) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reads_the_current_players_in_game_lane() {
+        let session = serde_json::json!({"gameData": {
+            "teamOne": [{"puuid":"other","selectedPosition":"TOP"}],
+            "teamTwo": [
+                {"puuid":"local","selectedPosition":"UTILITY"},
+                {"puuid":"blind","selectedPosition":""}
+            ]
+        }});
+        assert_eq!(
+            super::in_game_lane(&session, "local"),
+            Some(super::PickLane::Support)
+        );
+        for id in ["blind", "unknown"] {
+            assert_eq!(super::in_game_lane(&session, id), None);
+        }
+    }
+
     #[test]
     fn recovers_only_the_current_players_in_game_champion() {
         let session = serde_json::json!({"gameData": {"playerChampionSelections":[

@@ -889,7 +889,7 @@ export function App({
     setRiftLane(lane);
   }, []);
   const { selecting: champSelecting, locked: champSelectLocked, bench, inGame, redetect } = useLcuChampSelect(
-    receivePick, endPick, startPick, leaveGame, receiveLane, detectFlashKey,
+    receivePick, endPick, startPick, leaveGame, receiveLane, detectFlashKey, openGamePick,
   );
   const [redetecting, setRedetecting] = useState(false);
   useEffect(() => {
@@ -1165,6 +1165,12 @@ export function App({
   const shownId = buildSelection?.championId ?? mayhemSelection?.championId ?? arenaSelection?.id;
   const viewingPick = detailOpen && shownPick !== undefined
     && (activeLcuPick.current ? detailLcuPick === shownPick : shownId === shownPick.championId);
+
+  // 게임 중 "다시 감지": 빌드를 보여주기만 하고 룬·스펠·아이템은 적용하지 않는다.
+  function openGamePick(pick: LcuPick) {
+    gamePick.current = pick;
+    returnToPick();
+  }
 
   // receivePick과 달리 자동 적용을 취소·초기화하지 않고 화면만 되돌린다.
   function returnToPick() {
