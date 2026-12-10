@@ -8,7 +8,7 @@ mod text;
 pub mod windows;
 
 pub use image::GrayImage;
-pub use layout::{Rect, locate, preview_size};
+pub use layout::{Rect, locate, locate_with_cursor, preview_size};
 pub use text::Matcher;
 
 #[derive(Default)]
@@ -48,7 +48,7 @@ impl Reader {
             }
             return Vec::new();
         }
-        self.missing = false;
+        let after_gap = std::mem::take(&mut self.missing);
         if cards.len() != self.last_boxes.len()
             || !cards
                 .iter()
@@ -60,11 +60,15 @@ impl Reader {
         self.last_boxes = cards.iter().map(|(rect, _)| *rect).collect();
         let mut badges = Vec::new();
         for ((rect, title), slot) in cards.iter().zip(&mut self.slots) {
-            let ink = text::ink(title);
+            let ink = text::title_ink(title);
             let key = text::fingerprint(&ink);
             if !text::similar(slot.confirmed.as_ref(), &key) {
-                slot.confirmed = None;
-                slot.tier = None;
+                // Bridge one changed sample. A reroll or a persistent unreadable
+                // title must stop displaying the old tier by the next sample.
+                if after_gap || slot.pending.is_some() {
+                    slot.confirmed = None;
+                    slot.tier = None;
+                }
                 if text::similar(slot.pending.as_ref(), &key) {
                     slot.tier = matcher.tier(&ink);
                     slot.confirmed = Some(key);

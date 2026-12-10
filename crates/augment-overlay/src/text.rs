@@ -4,11 +4,27 @@ use image::{
     imageops::{self, FilterType::Triangle},
 };
 
-pub(super) fn ink(image: &GrayImage) -> GrayImage {
+// Estimate the glow behind each column from the upper and lower margins of
+// the title strip. Keep the original cutoff on the normal dark background.
+pub(super) fn title_ink(image: &GrayImage) -> GrayImage {
+    if image.is_empty() {
+        return GrayImage::default();
+    }
+    let bottom = image.height() - 1;
+    let thresholds: Vec<_> = (0..image.width())
+        .map(|x| {
+            let bg = image.get_pixel(x, 0)[0].min(image.get_pixel(x, bottom)[0]) as u16;
+            (bg + (255 - bg) * 2 / 5).max(105) as u8
+        })
+        .collect();
+    ink(image, |x| thresholds[x as usize])
+}
+
+fn ink(image: &GrayImage, threshold: impl Fn(u32) -> u8) -> GrayImage {
     let mut mask = image.clone();
     let (mut x0, mut y0, mut x1, mut y1) = (mask.width(), mask.height(), 0, 0);
     for (x, y, p) in mask.enumerate_pixels_mut() {
-        if p[0] >= 105 {
+        if p[0] > threshold(x) {
             p[0] = 255;
             x0 = x0.min(x);
             y0 = y0.min(y);
@@ -80,7 +96,7 @@ fn render(font: &FontRef<'_>, name: &str) -> GrayImage {
             }
         });
     }
-    ink(&tile)
+    ink(&tile, |_| 104)
 }
 
 fn normalized(mask: &GrayImage) -> Option<GrayImage> {

@@ -16,7 +16,6 @@ use windows_sys::{
 
 struct Badge {
     hwnd: HWND,
-    bounds: (i32, i32, i32, i32),
     tier: u8,
 }
 
@@ -49,7 +48,6 @@ pub fn present(target: Option<GameWindow>, cards: &[(Rect, u8)]) {
             let h = (rect.h / 15).clamp(22, 44) as i32;
             let x = game.x + rect.x as i32 + (rect.w as i32 - w) / 2;
             let y = game.y + rect.y.saturating_sub(h as u32 + 3) as i32;
-            let bounds = (x, y, w, h);
             // SAFETY: STATIC is a built-in class. These layered, non-activating
             // popups pass mouse input to the game, including directly over text.
             unsafe {
@@ -73,7 +71,6 @@ pub fn present(target: Option<GameWindow>, cards: &[(Rect, u8)]) {
                     }
                     let badge = Badge {
                         hwnd,
-                        bounds: (0, 0, 0, 0),
                         tier: u8::MAX,
                     };
                     if SetLayeredWindowAttributes(hwnd, 0, 245, LWA_ALPHA) == 0 {
@@ -101,18 +98,20 @@ pub fn present(target: Option<GameWindow>, cards: &[(Rect, u8)]) {
                     SetWindowTextW(badge.hwnd, label);
                     badge.tier = *tier;
                 }
-                if badge.bounds != bounds
-                    && SetWindowPos(
-                        badge.hwnd,
-                        HWND_TOPMOST,
-                        x,
-                        y,
-                        w,
-                        h,
-                        SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                    ) != 0
+                // A fast Alt+Tab can change Z order between two samples while
+                // leaving both the foreground HWND and the badge bounds identical.
+                if SetWindowPos(
+                    badge.hwnd,
+                    HWND_TOPMOST,
+                    x,
+                    y,
+                    w,
+                    h,
+                    SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                ) == 0
                 {
-                    badge.bounds = bounds;
+                    badges.truncate(i);
+                    break;
                 }
             }
         }

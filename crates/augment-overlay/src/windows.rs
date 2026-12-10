@@ -2,12 +2,12 @@
 mod badges;
 pub use badges::present;
 
-use crate::{GrayImage, Rect, locate, preview_size};
+use crate::{GrayImage, Rect, locate_with_cursor, preview_size};
 use std::{mem::size_of, ptr::null_mut, slice};
 use windows_sys::Win32::{
     Foundation::{POINT, RECT},
     Graphics::Gdi::*,
-    UI::WindowsAndMessaging::{GetClientRect, GetForegroundWindow, GetWindowTextW},
+    UI::WindowsAndMessaging::{GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowTextW},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,7 +62,16 @@ impl GameWindow {
         };
         let preview = desktop.read(self, full, preview_size(self.width, self.height))?;
         let mut cards = Vec::new();
-        for rect in locate(&preview, (self.width, self.height)) {
+        let mut point = POINT::default();
+        // SAFETY: GetCursorPos writes one screen-space POINT.
+        let cursor = if unsafe { GetCursorPos(&mut point) } != 0 {
+            let x = u32::try_from(point.x - self.x).ok();
+            let y = u32::try_from(point.y - self.y).ok();
+            x.zip(y)
+        } else {
+            None
+        };
+        for rect in locate_with_cursor(&preview, (self.width, self.height), cursor) {
             let title = rect.title();
             cards.push((rect, desktop.read(self, title, (title.w, title.h))?));
         }

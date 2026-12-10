@@ -103,29 +103,83 @@ fn panels(image: &GrayImage) -> Vec<Rect> {
     result
 }
 
+fn centered_row(row: &[Rect], width: u32) -> bool {
+    let w = row[0].w as f32;
+    let center = |p: Rect| p.x as f32 + p.w as f32 / 2.;
+    let gaps = row.windows(2).map(|p| center(p[1]) - center(p[0]));
+    let (min, max) = gaps.fold((f32::MAX, 0f32), |(a, b), g| (a.min(g), b.max(g)));
+    let last = row[row.len() - 1];
+    let offset = (row[0].x + last.x + last.w) as f32 / 2. - width as f32 / 2.;
+    min >= 1.06 * w && max <= 1.65 * w && max - min <= 0.12 * w && offset.abs() < 0.38 * w
+}
+
+// A highlight can split one dark panel. Fit the missing slot from the other
+// panels and accept it only when the pointer is on that slot.
+fn hovered_row(row: &[Rect], width: u32, cursor: (u32, u32)) -> Option<Vec<Rect>> {
+    let last = row.len();
+    let first = row[0];
+    for missing in 0..=last {
+        let start = usize::from(missing == 0);
+        let end = last - usize::from(missing == last);
+        let step = (row[last - 1].x - first.x) as f32 / (end - start) as f32;
+        let x = first.x as f32 + (missing as f32 - start as f32) * step;
+        if x < 0. || x + first.w as f32 > width as f32 {
+            continue;
+        }
+        let panel = Rect {
+            x: x.round() as u32,
+            ..first
+        };
+        // Include the decorative border surrounding the detected dark interior.
+        let (dx, dy) = (panel.w / 10, panel.h / 16);
+        if !(panel.x.saturating_sub(dx)..panel.x + panel.w + dx).contains(&cursor.0)
+            || !(panel.y.saturating_sub(dy)..panel.y + panel.h + dy).contains(&cursor.1)
+        {
+            continue;
+        }
+        let mut candidate = row.to_vec();
+        candidate.insert(missing, panel);
+        if centered_row(&candidate, width) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 pub fn locate(preview: &GrayImage, full: (u32, u32)) -> Vec<Rect> {
+    locate_with_cursor(preview, full, None)
+}
+
+/// Cursor coordinates, when available, are relative to the full game client.
+pub fn locate_with_cursor(
+    preview: &GrayImage,
+    full: (u32, u32),
+    cursor: Option<(u32, u32)>,
+) -> Vec<Rect> {
+    let cursor = cursor
+        .filter(|&(x, y)| x < full.0 && y < full.1)
+        .map(|(x, y)| (x * preview.width() / full.0, y * preview.height() / full.1));
     let panels = panels(preview);
     let mut best = Vec::new();
     for anchor in &panels {
         let row: Vec<_> = panels
             .iter()
+            .copied()
             .filter(|p| {
                 (p.y.abs_diff(anchor.y) as f32) < 0.055 * anchor.h as f32
                     && (p.h.abs_diff(anchor.h) as f32) < 0.08 * anchor.h as f32
                     && (p.w.abs_diff(anchor.w) as f32) < 0.12 * anchor.w as f32
             })
             .collect();
-        if !(3..=4).contains(&row.len()) || row.len() <= best.len() {
-            continue;
-        }
-        let w = anchor.w as f32;
-        let center = |p: &Rect| p.x as f32 + p.w as f32 / 2.;
-        let gaps = row.windows(2).map(|p| center(p[1]) - center(p[0]));
-        let (min, max) = gaps.fold((f32::MAX, 0f32), |(a, b), g| (a.min(g), b.max(g)));
-        let last = row[row.len() - 1];
-        let offset = (row[0].x + last.x + last.w) as f32 / 2. - preview.width() as f32 / 2.;
-        if min >= 1.06 * w && max <= 1.65 * w && max - min <= 0.12 * w && offset.abs() < 0.38 * w {
-            best = row;
+        if (3..=4).contains(&row.len()) && centered_row(&row, preview.width()) {
+            if row.len() >= best.len() {
+                best = row;
+            }
+        } else if (2..=3).contains(&row.len())
+            && row.len() + 1 > best.len()
+            && let Some(candidate) = cursor.and_then(|c| hovered_row(&row, preview.width(), c))
+        {
+            best = candidate;
         }
     }
     let sx = full.0 as f32 / preview.width() as f32;
