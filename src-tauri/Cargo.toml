@@ -29,6 +29,9 @@ tempfile = "3"
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 
+[target.'cfg(windows)'.dependencies]
+augment-overlay = { path = "../crates/augment-overlay" }
+
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]

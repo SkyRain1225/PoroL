@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 
+mod augment_watch;
 mod autolaunch;
 mod game_data;
 mod lcu_watch;
@@ -707,6 +708,8 @@ pub fn run() -> tauri::Result<()> {
             if skill_overlay::start(app.handle()).is_err() {
                 eprintln!("Skill overlay window is unavailable");
             }
+            #[cfg(windows)]
+            augment_watch::start(app.handle());
             lcu_watch::start(app.handle().clone());
             if let Ok(root) = app.path().app_cache_dir() {
                 if let Some(cache) = portrait::Cache::new(root.join("portraits")) {
@@ -726,6 +729,7 @@ pub fn run() -> tauri::Result<()> {
             set_auto_accept,
             bench_swap,
             team_lobby,
+            augment_watch::set_augment_overlay_enabled,
             skill_overlay::set_skill_overlay_enabled,
             skill_overlay::set_skill_overlay_order,
             apply_rune_page,

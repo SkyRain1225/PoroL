@@ -1,0 +1,168 @@
+//! Windows desktop pixels and non-activating, click-through tier labels.
+mod badges;
+pub use badges::present;
+
+use crate::{GrayImage, Rect, locate, preview_size};
+use std::{mem::size_of, ptr::null_mut, slice};
+use windows_sys::Win32::{
+    Foundation::{POINT, RECT},
+    Graphics::Gdi::*,
+    UI::WindowsAndMessaging::{GetClientRect, GetForegroundWindow, GetWindowTextW},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GameWindow {
+    handle: usize,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl GameWindow {
+    pub fn foreground() -> Option<Self> {
+        // SAFETY: user32 only writes into the supplied title, point, and rectangle.
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            let mut title = [0u16; 64];
+            let mut client = RECT::default();
+            let mut origin = POINT::default();
+            let n = GetWindowTextW(hwnd, title.as_mut_ptr(), 64) as usize;
+            if !title[..n]
+                .iter()
+                .copied()
+                .eq("League of Legends (TM) Client".encode_utf16())
+                || GetClientRect(hwnd, &mut client) == 0
+                || ClientToScreen(hwnd, &mut origin) == 0
+                || GetForegroundWindow() != hwnd
+            {
+                return None;
+            }
+            let width = client.right - client.left;
+            let height = client.bottom - client.top;
+            (width > 0 && height > 0).then_some(Self {
+                handle: hwnd as usize,
+                x: origin.x,
+                y: origin.y,
+                width: width as u32,
+                height: height as u32,
+            })
+        }
+    }
+
+    /// The full-resolution desktop never enters a Rust buffer. Only the scaled
+    /// panel preview and the detected title strips are copied from GDI.
+    pub fn cards(self) -> Option<Vec<(Rect, GrayImage)>> {
+        let desktop = Desktop::open()?;
+        let full = Rect {
+            x: 0,
+            y: 0,
+            w: self.width,
+            h: self.height,
+        };
+        let preview = desktop.read(self, full, preview_size(self.width, self.height))?;
+        let mut cards = Vec::new();
+        for rect in locate(&preview, (self.width, self.height)) {
+            let title = rect.title();
+            cards.push((rect, desktop.read(self, title, (title.w, title.h))?));
+        }
+        (Some(self) == Self::foreground()).then_some(cards)
+    }
+}
+
+struct Desktop {
+    screen: HDC,
+    memory: HDC,
+}
+
+impl Desktop {
+    fn open() -> Option<Self> {
+        // SAFETY: both DCs are used and released on this same thread.
+        unsafe {
+            let screen = GetDC(null_mut());
+            if screen.is_null() {
+                return None;
+            }
+            let memory = CreateCompatibleDC(screen);
+            if memory.is_null() {
+                ReleaseDC(null_mut(), screen);
+                return None;
+            }
+            Some(Self { screen, memory })
+        }
+    }
+
+    fn read(&self, window: GameWindow, area: Rect, (w, h): (u32, u32)) -> Option<GrayImage> {
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w as i32,
+                biHeight: -(h as i32),
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        // SAFETY: a top-down 32-bit DIB has exactly w*h contiguous BGRA pixels.
+        // Flush GDI before reading it, restore the previous bitmap before deletion.
+        unsafe {
+            let mut bits = null_mut();
+            let bitmap =
+                CreateDIBSection(self.screen, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+            if bitmap.is_null() {
+                return None;
+            }
+            let old = SelectObject(self.memory, bitmap);
+            let ok = !bits.is_null()
+                && !old.is_null()
+                && old as isize != -1
+                && SetStretchBltMode(self.memory, HALFTONE) != 0
+                && SetBrushOrgEx(self.memory, 0, 0, null_mut()) != 0
+                && StretchBlt(
+                    self.memory,
+                    0,
+                    0,
+                    w as i32,
+                    h as i32,
+                    self.screen,
+                    window.x + area.x as i32,
+                    window.y + area.y as i32,
+                    area.w as i32,
+                    area.h as i32,
+                    SRCCOPY,
+                ) != 0
+                && GdiFlush() != 0;
+            let image = ok
+                .then(|| {
+                    let pixels =
+                        slice::from_raw_parts(bits.cast::<u8>(), w as usize * h as usize * 4);
+                    let gray = pixels
+                        .chunks_exact(4)
+                        .map(|p| {
+                            ((29 * p[0] as u32 + 150 * p[1] as u32 + 77 * p[2] as u32 + 128) >> 8)
+                                as u8
+                        })
+                        .collect();
+                    GrayImage::from_raw(w, h, gray)
+                })
+                .flatten();
+            if !old.is_null() && old as isize != -1 {
+                SelectObject(self.memory, old);
+            }
+            DeleteObject(bitmap);
+            image
+        }
+    }
+}
+
+impl Drop for Desktop {
+    fn drop(&mut self) {
+        // SAFETY: these are the DCs acquired in open().
+        unsafe {
+            DeleteDC(self.memory);
+            ReleaseDC(null_mut(), self.screen);
+        }
+    }
+}

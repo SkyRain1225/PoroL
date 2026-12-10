@@ -167,6 +167,25 @@ impl LcuClient {
         decode(self.get("/lol-gameflow/v1/session").await?).await
     }
 
+    /// Recover the local champion when PoroL starts after champion selection.
+    pub async fn in_game_mayhem_champion(&self) -> Result<Option<u32>> {
+        let session: serde_json::Value =
+            decode(self.get("/lol-gameflow/v1/session").await?).await?;
+        let mode: GameflowSession =
+            serde::Deserialize::deserialize(&session).map_err(|_| LcuError::SessionUnavailable)?;
+        if mode.kind() != Some(GameKind::Mayhem) {
+            return Ok(None);
+        }
+        #[derive(serde::Deserialize)]
+        struct Identity {
+            puuid: String,
+        }
+        let local: Identity = decode(self.get("/lol-summoner/v1/current-summoner").await?).await?;
+        in_game_champion(&session, &local.puuid)
+            .map(Some)
+            .ok_or(LcuError::SessionUnavailable)
+    }
+
     pub async fn hud_scale(&self) -> Result<f64> {
         #[derive(serde::Deserialize)]
         struct Settings {
@@ -254,6 +273,19 @@ impl LcuClient {
     }
 }
 
+fn in_game_champion(session: &serde_json::Value, puuid: &str) -> Option<u32> {
+    if puuid.is_empty() {
+        return None;
+    }
+    let players = session["gameData"]["playerChampionSelections"].as_array()?;
+    let local = players
+        .iter()
+        .find(|player| player["puuid"].as_str() == Some(puuid))?;
+    u32::try_from(local["championId"].as_u64()?)
+        .ok()
+        .filter(|&id| id != 0)
+}
+
 async fn decode<T: serde::de::DeserializeOwned>(response: reqwest::Response) -> Result<T> {
     if !response.status().is_success() {
         return Err(LcuError::SessionUnavailable);
@@ -267,6 +299,17 @@ async fn decode<T: serde::de::DeserializeOwned>(response: reqwest::Response) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn recovers_only_the_current_players_in_game_champion() {
+        let session = serde_json::json!({"gameData": {"playerChampionSelections":[
+            {"puuid":"other","championId":103},{"puuid":"local","championId":43},{"puuid":"waiting","championId":0}
+        ]}});
+        assert_eq!(super::in_game_champion(&session, "local"), Some(43));
+        for id in ["unknown", "waiting", ""] {
+            assert_eq!(super::in_game_champion(&session, id), None);
+        }
+    }
+
     use super::*;
     use domain::{ChampSelectPhase, ChampionId, Lane};
 

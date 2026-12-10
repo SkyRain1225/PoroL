@@ -399,6 +399,20 @@ fn champion_augments(payload: &str, key: &str) -> Result<Vec<MayhemAugment>> {
 }
 
 impl Opgg {
+    pub async fn mayhem_overlay_tiers(&self, champion_id: u32) -> Result<Vec<(String, u8)>> {
+        let list = self.mayhem_champions(None).await?;
+        let champion = list
+            .entries
+            .into_iter()
+            .find(|row| row.champion_id == champion_id)
+            .ok_or(Error::Invalid)?;
+        let rows = self
+            .mayhem_champion_augments(champion.key, Some(list.patch))
+            .await?
+            .unwrap_or_default();
+        Ok(rows.into_iter().map(|row| (row.name, row.tier)).collect())
+    }
+
     pub async fn mayhem_champions(
         &self,
         patch: Option<String>,

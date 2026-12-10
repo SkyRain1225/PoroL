@@ -758,6 +758,10 @@ export function App({
     if (canAutoApply) void invoke('set_skill_overlay_enabled', { enabled: overlayEnabled && skillOverlay }).catch(() => {});
   }, [canAutoApply, overlayEnabled, skillOverlay]);
 
+  useEffect(() => {
+    if (canAutoApply) invoke('set_augment_overlay_enabled', { enabled: overlayEnabled }).catch(() => {});
+  }, [canAutoApply, overlayEnabled]);
+
   const submitItemRequest = useCallback((request: ItemSetRequest) => {
     const pick = activeLcuPick.current;
     if (!canAutoApply || pick?.championId !== request.championId) return;
@@ -1291,7 +1295,7 @@ export function App({
               <div className="settings-row">
                 <div className="settings-text">
                   <span id="overlay-label" className="settings-label">오버레이 사용</span>
-                  <span id="overlay-desc" className="settings-desc">게임 화면 위에 PoroL 표시를 띄웁니다.</span>
+                  <span id="overlay-desc" className="settings-desc">게임 화면에 스킬 추천과 아수라장 증강 티어를 표시합니다.</span>
                 </div>
                 <button type="button" role="switch" className="settings-switch" aria-checked={overlayEnabled}
                   aria-labelledby="overlay-label" aria-describedby="overlay-desc" onClick={() => setOverlayEnabled(on => !on)}>

@@ -136,10 +136,11 @@ struct PickOrder {
     plan: Option<Plan>,
 }
 
-struct Game {
-    plan: Plan,
-    client: Arc<LcuClient>,
-    in_progress: watch::Sender<bool>,
+pub(crate) struct Game {
+    plan: Option<Plan>,
+    pub(crate) pick: Option<ChampSelectPick>,
+    pub(crate) client: Arc<LcuClient>,
+    pub(crate) in_progress: watch::Sender<bool>,
 }
 
 impl Game {
@@ -156,7 +157,8 @@ impl Game {
 pub struct Overlay {
     selection: Mutex<PickOrder>,
     enabled: watch::Sender<bool>,
-    game: watch::Sender<Option<Arc<Game>>>,
+    pub(crate) game: watch::Sender<Option<Arc<Game>>>,
+    pub(crate) augment_enabled: watch::Sender<bool>,
 }
 
 impl Overlay {
@@ -210,15 +212,13 @@ impl Overlay {
                     game.set_in_progress(in_progress);
                 } else {
                     let mut selection = self.selection.lock().unwrap();
-                    selection.pick = None;
-                    let pick_available = std::mem::take(&mut selection.pick_available);
-                    if let Some(plan) = selection.plan.take().filter(|_| pick_available) {
-                        self.game.send_replace(Some(Arc::new(Game {
-                            plan,
-                            client: Arc::clone(client),
-                            in_progress: watch::channel(in_progress).0,
-                        })));
-                    }
+                    let available = std::mem::take(&mut selection.pick_available);
+                    self.game.send_replace(Some(Arc::new(Game {
+                        pick: selection.pick.take().filter(|_| available),
+                        plan: selection.plan.take().filter(|_| available),
+                        client: Arc::clone(client),
+                        in_progress: watch::channel(in_progress).0,
+                    })));
                 }
             }
             "Reconnect" => self.pause_game(),
@@ -355,7 +355,7 @@ mod tests {
         let client = Arc::new(LcuClient::new(credentials).unwrap());
         overlay.update_phase("GameStart", &client);
         let game = overlay.game.borrow().clone().unwrap();
-        assert_eq!(game.plan.order, [Q]);
+        assert_eq!(game.plan.as_ref().unwrap().order, [Q]);
         assert!(!*game.in_progress.borrow());
         overlay.update_phase("InProgress", &client);
         assert!(*game.in_progress.borrow());
@@ -363,12 +363,39 @@ mod tests {
         assert!(!*game.in_progress.borrow());
         overlay.update_phase("EndOfGame", &client);
         overlay.update_phase("InProgress", &client);
-        assert!(overlay.game.borrow().is_none());
+        assert!(overlay.game.borrow().as_ref().unwrap().pick.is_none());
+        assert!(overlay.game.borrow().as_ref().unwrap().plan.is_none());
 
+        overlay.update_phase("ChampSelect", &client);
         let revision = overlay.observe_pick(pick);
         overlay.set_order(revision, pick.champion_id, mode, vec!["Q".into()]);
         overlay.invalidate_pick();
         overlay.update_phase("GameStart", &client);
+        assert!(overlay.game.borrow().as_ref().unwrap().pick.is_none());
+        assert!(overlay.game.borrow().as_ref().unwrap().plan.is_none());
+    }
+
+    #[test]
+    fn mayhem_game_keeps_the_champion_without_a_skill_order() {
+        let overlay = Overlay::default();
+        let pick = ChampSelectPick {
+            mode: lcu::GameKind::Mayhem,
+            champion_id: 103,
+            lane: None,
+        };
+        overlay.observe_pick(pick);
+        let credentials =
+            lcu::parse_command_line("--app-port=1234 --remoting-auth-token=fixture-only").unwrap();
+        let client = Arc::new(LcuClient::new(credentials).unwrap());
+        overlay.update_phase("GameStart", &client);
+        let game = overlay.game.borrow().clone().unwrap();
+        assert_eq!(game.pick, Some(pick));
+        assert!(game.plan.is_none());
+        overlay.update_phase("InProgress", &client);
+        assert!(*game.in_progress.borrow());
+        overlay.pause_game();
+        assert!(!*game.in_progress.borrow());
+        overlay.update_phase("EndOfGame", &client);
         assert!(overlay.game.borrow().is_none());
     }
 

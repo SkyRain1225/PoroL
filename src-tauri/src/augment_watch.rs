@@ -1,0 +1,130 @@
+use crate::skill_overlay::Overlay;
+
+#[tauri::command]
+pub fn set_augment_overlay_enabled(enabled: bool, state: tauri::State<'_, Overlay>) {
+    state.augment_enabled.send_if_modified(|current| {
+        let changed = *current != enabled;
+        *current = enabled;
+        changed
+    });
+}
+
+#[cfg(windows)]
+pub use worker::start;
+
+#[cfg(windows)]
+mod worker {
+    use super::Overlay;
+    use crate::skill_overlay::Game;
+    use augment_overlay::{
+        Matcher, Reader, Rect,
+        windows::{GameWindow, present},
+    };
+    use data::opgg::Opgg;
+    use lcu::GameKind;
+    use std::{sync::Arc, time::Duration};
+    use tauri::{AppHandle, Manager};
+    use tokio::{
+        sync::{oneshot, watch},
+        time::sleep,
+    };
+
+    pub fn start(app: &AppHandle) {
+        let state = app.state::<Overlay>();
+        tauri::async_runtime::spawn(run(
+            app.clone(),
+            state.game.subscribe(),
+            state.augment_enabled.subscribe(),
+        ));
+    }
+
+    async fn run(
+        app: AppHandle,
+        mut games: watch::Receiver<Option<Arc<Game>>>,
+        mut enabled: watch::Receiver<bool>,
+    ) {
+        loop {
+            let Ok(Some(game)) = games.wait_for(Option::is_some).await.map(|g| g.clone()) else {
+                return;
+            };
+            let mut playing = game.in_progress.subscribe();
+            let active = *enabled.borrow_and_update() && *playing.borrow_and_update();
+            let changed = tokio::select! {
+                biased;
+                result = games.changed() => result,
+                result = enabled.changed() => result,
+                result = playing.changed() => result,
+                () = session(&app, &game), if active => Ok(()),
+            };
+            display(&app, None, Vec::new()).await;
+            if changed.is_err() {
+                return;
+            }
+        }
+    }
+
+    async fn session(app: &AppHandle, game: &Game) {
+        let champion = loop {
+            let pick = match game.pick {
+                Some(pick) => Ok((pick.mode == GameKind::Mayhem).then_some(pick.champion_id)),
+                None => game.client.in_game_mayhem_champion().await,
+            };
+            match pick {
+                Ok(Some(id)) => break id,
+                Ok(None) => return std::future::pending().await,
+                Err(_) => sleep(Duration::from_secs(5)).await,
+            }
+        };
+        let matcher = loop {
+            if let Ok(rows) = app.state::<Opgg>().mayhem_overlay_tiers(champion).await
+                && let Ok(Some(matcher)) =
+                    tokio::task::spawn_blocking(move || Matcher::new(&rows)).await
+            {
+                break Arc::new(matcher);
+            }
+            sleep(Duration::from_secs(30)).await;
+        };
+        let mut reader = Reader::default();
+        let mut visible = false;
+        loop {
+            let matcher = matcher.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                let mut window = GameWindow::foreground();
+                let cards = window.and_then(GameWindow::cards);
+                let badges = if let Some(cards) = cards {
+                    reader.observe(&cards, &matcher)
+                } else {
+                    reader = Reader::default();
+                    window = None;
+                    Vec::new()
+                };
+                (reader, window, badges)
+            })
+            .await;
+            let Ok((updated, window, badges)) = result else {
+                return;
+            };
+            reader = updated;
+            if visible || !badges.is_empty() {
+                visible = !badges.is_empty();
+                display(app, window, badges).await;
+            }
+            sleep(Duration::from_millis(reader.interval_ms())).await;
+        }
+    }
+
+    async fn display(app: &AppHandle, game: Option<GameWindow>, badges: Vec<(Rect, u8)>) {
+        let (done, wait) = oneshot::channel();
+        if app
+            .run_on_main_thread(move || {
+                if !done.is_closed() {
+                    present(game, &badges);
+                }
+                let _ = done.send(());
+            })
+            .is_ok()
+        {
+            let _ = wait.await;
+        }
+    }
+}

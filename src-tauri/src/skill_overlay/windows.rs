@@ -48,10 +48,12 @@ async fn run(
             Err(_) => return,
         };
         let run_game = async {
-            if let Ok(scale) = game.client.hud_scale().await {
+            if let Some(plan) = &game.plan
+                && let Ok(scale) = game.client.hud_scale().await
+            {
                 let (update, skill) = watch::channel(None);
                 tokio::join!(
-                    poll_skills(&live, &game, enabled.clone(), update),
+                    poll_skills(&live, &game, plan, enabled.clone(), update),
                     draw(
                         &window,
                         scale,
@@ -78,6 +80,7 @@ async fn run(
 async fn poll_skills(
     live: &LiveClient,
     game: &Game,
+    plan: &super::Plan,
     mut enabled: watch::Receiver<bool>,
     update: watch::Sender<Option<Skill>>,
 ) {
@@ -98,7 +101,7 @@ async fn poll_skills(
                     _ = playing.changed() => None,
                     result = live.active_player_skills() => result.ok(),
                 };
-                update.send_replace(player.and_then(|player| game.plan.next_skill(player.level, player.ranks())));
+                update.send_replace(player.and_then(|player| plan.next_skill(player.level, player.ranks())));
             }
         }
     }
@@ -159,30 +162,8 @@ async fn place(
 }
 
 fn foreground_button(scale: f64, skill: Skill) -> Option<ButtonRect> {
-    let mut title = [0; 64];
-    let mut client = Rect::default();
-    let mut origin = Point::default();
-    // SAFETY: user32 writes only to these initialized buffers for the HWND it supplies.
-    unsafe {
-        let game = GetForegroundWindow();
-        let length = GetWindowTextW(game, title.as_mut_ptr(), title.len() as i32) as usize;
-        if !title
-            .get(..length)?
-            .iter()
-            .copied()
-            .eq("League of Legends (TM) Client".encode_utf16())
-            || GetClientRect(game, &mut client) == 0
-            || ClientToScreen(game, &mut origin) == 0
-            || GetForegroundWindow() != game
-        {
-            return None;
-        }
-    }
-
-    // Tauri's Windows UI thread is per-monitor DPI aware. ClientToScreen gives
-    // the physical desktop origin, including negative coordinates on other monitors.
-    let width = client.right - client.left;
-    let height = client.bottom - client.top;
+    let game = augment_overlay::windows::GameWindow::foreground()?;
+    let (width, height) = (game.width as i32, game.height as i32);
     let mut rect = button_rect(width, height, scale, skill);
     if rect.size <= 0
         || rect.x < 0
@@ -192,8 +173,8 @@ fn foreground_button(scale: f64, skill: Skill) -> Option<ButtonRect> {
     {
         return None;
     }
-    rect.x += origin.x;
-    rect.y += origin.y;
+    rect.x += game.x;
+    rect.y += game.y;
     Some(rect)
 }
 
@@ -251,21 +232,10 @@ struct Rect {
     bottom: i32,
 }
 
-#[repr(C)]
-#[derive(Default)]
-struct Point {
-    x: i32,
-    y: i32,
-}
-
 #[link(name = "user32")]
 unsafe extern "system" {
-    fn GetForegroundWindow() -> Hwnd;
-    fn GetWindowTextW(hwnd: Hwnd, text: *mut u16, count: i32) -> i32;
     fn GetWindowRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
-    fn GetClientRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
     fn IsWindowVisible(hwnd: Hwnd) -> i32;
-    fn ClientToScreen(hwnd: Hwnd, point: *mut Point) -> i32;
     fn GetWindowLongW(hwnd: Hwnd, index: i32) -> i32;
     fn SetWindowPos(hwnd: Hwnd, after: Hwnd, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
     fn ShowWindow(hwnd: Hwnd, command: i32) -> i32;
