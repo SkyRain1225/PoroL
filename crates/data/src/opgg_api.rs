@@ -210,7 +210,7 @@ impl Opgg {
         id: u32,
         patch: &str,
     ) -> Result<MayhemBuildRows> {
-        let path = format!("kr/champions/aram/{id}/none?tier=platinum_plus&version={patch}");
+        let path = format!("kr/champions/aram/{id}/none?tier=emerald_plus&version={patch}");
         let response = self.champion_detail(path, id).await?;
         if response.meta["version"]
             .as_str()
@@ -548,8 +548,14 @@ fn mayhem_rows(
             })
             .collect());
     }
+    // Like the OP.GG app: Mayhem reuses ARAM data minus any spell pair with Exhaust (3).
+    let allowed = |row: &&Value| {
+        field != "summoner_spells"
+            || !asset_ids(row).is_ok_and(|ids| ids.iter().any(|id| *id == 3))
+    };
     let result: Vec<_> = rows
         .iter()
+        .filter(allowed)
         .filter_map(|row| {
             let cell = asset_cell(&asset_ids(row).ok()?, meta, "").ok()?;
             if !cell.text.is_empty() {
@@ -567,7 +573,7 @@ fn mayhem_rows(
         })
         .take(limit)
         .collect();
-    if !rows.is_empty() && result.is_empty() {
+    if result.is_empty() && rows.iter().any(|row| allowed(&row)) {
         return Err(Error::Invalid);
     }
     Ok(result)
@@ -891,14 +897,22 @@ mod tests {
             client: None,
             ..Opgg::default()
         };
-        let path = "kr/champions/aram/50/none?tier=platinum_plus&version=16.23";
+        let path = "kr/champions/aram/50/none?tier=emerald_plus&version=16.23";
         opgg.api
             .details
             .get(path.into(), async {
-                Ok(
+                let mut response: Envelope<Value> =
                     serde_json::from_str(include_str!("fixtures/opgg-api-aram-50-platinum.json"))
-                        .unwrap(),
-                )
+                        .unwrap();
+                // A top-ranked Exhaust pair must be dropped before the two-row cut.
+                response.data["summoner_spells"]
+                    .as_array_mut()
+                    .unwrap()
+                    .insert(
+                        0,
+                        serde_json::json!({"ids":[3,4],"win":900,"play":1600,"pick_rate":0.8}),
+                    );
+                Ok(response)
             })
             .await
             .unwrap();
@@ -1008,7 +1022,7 @@ mod tests {
         opgg.api
             .details
             .get(
-                "kr/champions/aram/103/none?tier=platinum_plus&version=16.22".into(),
+                "kr/champions/aram/103/none?tier=emerald_plus&version=16.22".into(),
                 async { Ok(response) },
             )
             .await
@@ -1081,7 +1095,7 @@ mod tests {
                 client: None,
                 ..Opgg::default()
             };
-            let path = "kr/champions/aram/103/none?tier=platinum_plus&version=16.23";
+            let path = "kr/champions/aram/103/none?tier=emerald_plus&version=16.23";
             let mut response: Envelope<Value> =
                 serde_json::from_str(include_str!("fixtures/opgg-api-aram-50-platinum.json"))
                     .unwrap();

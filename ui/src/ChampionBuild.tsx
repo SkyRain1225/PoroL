@@ -3,13 +3,14 @@ import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { RunePageData, RuneStat, TierId, GameData, Lane, RiftBuild, RiftRow, RiftOpponent, RiftSynergyGroup, Skill, TierApi, TierEntry } from './api/tierApi';
+import type { RunePageData, TierId, GameData, Lane, RiftBuild, RiftRow, RiftOpponent, RiftSynergyGroup, Skill, TierApi, TierEntry } from './api/tierApi';
 import { Section as BuildSection } from './ChampionDetailScreen';
 import { BuildSections, displayedSkillOrder, RiftHeaderBuild } from './BuildSections';
 import { riftItemSet, useItemSetApplication, type ItemSetApplication } from './itemSet';
 import { createBoundedCache, tierCacheKey } from './api/tierCache';
 import { portraitUrl, recoverPortrait } from './portrait';
 import { TitleBar } from './TitleBar';
+import { PatchHistoryDrawer } from './PatchHistory';
 import { ArenaTierBadge, AugmentTooltip } from './Arena';
 import { DetailBuildHeaderSkeleton, DetailSkeletonBox } from './Skeleton';
 import { SpellApplication, type SpellApplyOptions } from './spellApply';
@@ -48,9 +49,6 @@ const runeStyleColor: Record<number, string> = {
 type RuneMetrics = Pick<RiftRow, 'winRate' | 'pickRate' | 'games'>;
 const runePercent = new Intl.NumberFormat('ko-KR', { style: 'percent', maximumFractionDigits: 2 });
 const formatRate = (value: number | null) => value == null ? '—' : runePercent.format(value);
-const formatGames = (value: number | null) => value == null ? '—' : `${count.format(value)}게임`;
-const formatRuneStats = ({ winRate, pickRate, games }: RuneMetrics) =>
-  `승률 ${formatRate(winRate)} · 픽률 ${formatRate(pickRate)} · ${formatGames(games)}`;
 
 type RuneChoice = { selected: boolean; onSelect: () => void };
 
@@ -174,8 +172,8 @@ function RuneTooltip({ name, description, tabTooltipId, className = 'build-asset
   );
 }
 
-function RuneIcon({ id, data, stats, tabTooltipId, choice }: {
-  id: number; data?: GameData; stats?: RuneStat; tabTooltipId?: string; choice?: RuneChoice;
+function RuneIcon({ id, data, tabTooltipId, choice }: {
+  id: number; data?: GameData; tabTooltipId?: string; choice?: RuneChoice;
 }) {
   const asset = data?.runes[id];
   const name = asset?.name ?? `룬 ${id}`;
@@ -187,15 +185,15 @@ function RuneIcon({ id, data, stats, tabTooltipId, choice }: {
     : <span role="img" aria-label={name}>{id}</span>;
 
   return (
-    <RuneTooltip name={name} description={[asset?.description, stats && formatRuneStats(stats)].filter(Boolean).join('\n')}
+    <RuneTooltip name={name} description={asset?.description}
       tabTooltipId={tabTooltipId} choice={choice}>
       {content}
     </RuneTooltip>
   );
 }
 
-function RuneTree({ data, stats, style, chosen, onSelect, secondary = false, exclude, children }: {
-  data?: GameData; stats?: RiftBuild['runeStats']; style: number; chosen: number[]; secondary?: boolean; exclude?: number; children?: ReactNode;
+function RuneTree({ data, style, chosen, onSelect, secondary = false, exclude, children }: {
+  data?: GameData; style: number; chosen: number[]; secondary?: boolean; exclude?: number; children?: ReactNode;
   onSelect: (row: number[], id: number) => void;
 }) {
   const trees = data?.runeTrees ?? [];
@@ -216,13 +214,13 @@ function RuneTree({ data, stats, style, chosen, onSelect, secondary = false, exc
           {ids.map((id) => {
             const selected = chosen.includes(id);
             return <li key={id} data-selected={selected}>
-              <RuneIcon id={id} data={data} stats={stats?.[id]} choice={{ selected, onSelect: () => onSelect(ids, id) }} />
+              <RuneIcon id={id} data={data} choice={{ selected, onSelect: () => onSelect(ids, id) }} />
             </li>;
           })}
         </ul>
       )) : (
         <ul className="build-rune-slot" aria-label="선택된 룬">
-          {chosen.map((id) => <li key={id} data-selected="true"><RuneIcon id={id} data={data} stats={stats?.[id]} /></li>)}
+          {chosen.map((id) => <li key={id} data-selected="true"><RuneIcon id={id} data={data} /></li>)}
         </ul>
       )}
       {children}
@@ -230,16 +228,16 @@ function RuneTree({ data, stats, style, chosen, onSelect, secondary = false, exc
   );
 }
 
-function RunePage({ runes, data, stats, onRuneSelect, onShardSelect, primaryFooter }: {
-  runes: RunePageData; data?: GameData; stats?: RiftBuild['runeStats']; primaryFooter?: ReactNode;
+function RunePage({ runes, data, onRuneSelect, onShardSelect, primaryFooter }: {
+  runes: RunePageData; data?: GameData; primaryFooter?: ReactNode;
   onRuneSelect: (tree: 'primary' | 'secondary', row: number[], id: number) => void;
   onShardSelect: (row: number, id: number) => void;
 }) {
   return (
     <div className="build-rune-grid">
-      <RuneTree data={data} stats={stats} style={runes.primaryStyle} chosen={runes.primary}
+      <RuneTree data={data} style={runes.primaryStyle} chosen={runes.primary}
         onSelect={(row, id) => onRuneSelect('primary', row, id)}>{primaryFooter}</RuneTree>
-      <RuneTree data={data} stats={stats} style={runes.subStyle} chosen={runes.secondary} secondary exclude={runes.primaryStyle}
+      <RuneTree data={data} style={runes.subStyle} chosen={runes.secondary} secondary exclude={runes.primaryStyle}
         onSelect={(row, id) => onRuneSelect('secondary', row, id)}>
         <div className="build-shards" aria-label="능력치 파편">
           {shardRows.map((row, index) => (
@@ -262,7 +260,7 @@ function RunePage({ runes, data, stats, onRuneSelect, onShardSelect, primaryFoot
 }
 
 type DisplayPage = Omit<RunePageData, 'shards'> & RuneMetrics & { shards?: number[] };
-type RuneSelectorBuild = Pick<RiftBuild, 'runes' | 'runePages' | 'shardOptions' | 'runeStats'>;
+type RuneSelectorBuild = Pick<RiftBuild, 'runes' | 'runePages' | 'shardOptions'>;
 
 function groupRunePages(build: RuneSelectorBuild) {
   const pages: DisplayPage[] = build.runePages?.length ? build.runePages
@@ -438,7 +436,7 @@ export function RuneSelector({ build, data, pageName, championId }: {
           aria-label={`${treeName(first.primaryStyle)} + ${treeName(first.subStyle)}`}
           onKeyDown={e => moveTab(e, i)} onClick={() => selectGroup(i)}>
           <span className="rift-rune-group-name">
-            {keystone && <RuneIcon id={keystone} data={data} stats={build.runeStats?.[keystone]} tabTooltipId={`${tabsId}-rune-${i}`} />}
+            {keystone && <RuneIcon id={keystone} data={data} tabTooltipId={`${tabsId}-rune-${i}`} />}
             {secondaryIcon && <img src={secondaryIcon} width={18} height={18} alt="" />}
           </span>
         </button>;
@@ -462,7 +460,7 @@ export function RuneSelector({ build, data, pageName, championId }: {
           </div>
         </div>
         {pageName && <RuneApplication name={pageName} runes={displayed} championId={championId} />}
-        <RunePage runes={displayed} data={data} stats={build.runeStats}
+        <RunePage runes={displayed} data={data}
           onRuneSelect={selectRune} onShardSelect={selectShard}
           primaryFooter={<dl className="rift-rune-stack" aria-label="룬 페이지 통계">
             <div><dt>승률</dt><dd>{formatRate(page.winRate)}</dd></div>
@@ -665,6 +663,7 @@ function ChampionBuildScreen({ api, selection, lanes, tier, version, onBack, lcu
     };
   }, []);
   const assets = useGameData(api);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   useLayoutEffect(() => {
     headingRef.current?.focus({ preventScroll: true });
@@ -673,6 +672,8 @@ function ChampionBuildScreen({ api, selection, lanes, tier, version, onBack, lcu
   useLayoutEffect(() => {
     function onKeyDown(event: globalThis.KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || event.isComposing) return;
+      // 패치 내역이 열려 있으면 Esc는 그 창만 닫는다.
+      if (document.querySelector('dialog[open]')) return;
       if (event.target instanceof HTMLSelectElement && CSS.supports('selector(:open)') && event.target.matches(':open')) return;
       event.preventDefault();
       onBack();
@@ -798,27 +799,32 @@ function ChampionBuildScreen({ api, selection, lanes, tier, version, onBack, lcu
             {activeLane && <small className="build-lane-label">{activeLane.label} 빌드</small>}
           </h1>
         </div>
-        {/* 라인 선택은 초상화와 같은 줄 오른쪽 끝: 머리글 높이를 늘리지 않는다 */}
-        {/* 라인 점유율을 받기 전에는 버튼 수가 정해지지 않아(0.5% 미만 숨김) 자리표시 하나만 둔다 */}
-        {showSkeleton && !shares?.length ? (
-          <DetailSkeletonBox key="lanes-skeleton" className="build-lanes build-lanes-placeholder" />
-        ) : laneOptions.length > 0 && (
-          <div key="lanes" className="lane-picker build-lanes" role="group" aria-label="빌드 라인 선택">
-            {laneOptions.map(({ id, label, icon }) => {
-              const share = shares?.length ? (() => { const ratio = shares.find(({ lane }) => lane === id)?.ratio; return ratio == null || ratio < 0.09 ? '—' : sharePercent.format(ratio); })() : '–';
-              const description = shares?.length ? `${label} ${share}` : label;
-              return (
-                <button key={id} type="button" aria-pressed={query.lane === id} aria-label={description}
-                  onClick={() => selectLane(id)}>
-                  <span className="lane-icon" aria-hidden="true" style={{ maskImage: `url("${icon}")` }} />
-                  <span className="build-lane-share" data-empty={share === '—' || undefined} aria-hidden="true">
-                    {share}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
+        {/* 오른쪽 묶음: 라인 선택 위, 패치 내역 아래. 둘을 합쳐도 초상화 높이 안이라 머리글은 안 커진다 */}
+        <div className="build-header-side">
+          {/* 라인 선택 */}
+          {/* 라인 점유율을 받기 전에는 버튼 수가 정해지지 않아(0.5% 미만 숨김) 자리표시 하나만 둔다 */}
+          {showSkeleton && !shares?.length ? (
+            <DetailSkeletonBox key="lanes-skeleton" className="build-lanes build-lanes-placeholder" />
+          ) : laneOptions.length > 0 && (
+            <div key="lanes" className="lane-picker build-lanes" role="group" aria-label="빌드 라인 선택">
+              {laneOptions.map(({ id, label, icon }) => {
+                const share = shares?.length ? (() => { const ratio = shares.find(({ lane }) => lane === id)?.ratio; return ratio == null || ratio < 0.09 ? '—' : sharePercent.format(ratio); })() : '–';
+                const description = shares?.length ? `${label} ${share}` : label;
+                return (
+                  <button key={id} type="button" aria-pressed={query.lane === id} aria-label={description}
+                    onClick={() => selectLane(id)}>
+                    <span className="lane-icon" aria-hidden="true" style={{ maskImage: `url("${icon}")` }} />
+                    <span className="build-lane-share" data-empty={share === '—' || undefined} aria-hidden="true">
+                      {share}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <button className="patch-history-button" type="button" aria-haspopup="dialog"
+            onClick={() => setHistoryOpen(true)}>패치 히스토리 ›</button>
+        </div>
       </header>
       {/* 소환사 주문·시작 아이템은 머리글 아래 별도 카드 */}
       {data && <RiftHeaderBuild data={riftSectionData(data, assetsData, spellRows)} gameData={assetsData} />}
@@ -874,6 +880,8 @@ function ChampionBuildScreen({ api, selection, lanes, tier, version, onBack, lcu
         </div>
       )}
       {showSkeleton && <DetailSkeletonBox className="build-matchups rift-matchups-box" step={3} />}
+      {historyOpen && <PatchHistoryDrawer api={api} championId={championId} name={name}
+        onClose={() => setHistoryOpen(false)} />}
     </main>
     </>
   );

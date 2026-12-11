@@ -85,8 +85,10 @@ async fn poll_skills(
     update: watch::Sender<Option<Skill>>,
 ) {
     let mut playing = game.in_progress.subscribe();
-    let mut poll = interval(Duration::from_secs(1));
+    let mut poll = interval(Duration::from_millis(500));
     poll.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    // Stays true once seen, so the event list is not fetched again this game.
+    let mut started = false;
     loop {
         tokio::select! {
             _ = enabled.changed() => { update.send_replace(None); }
@@ -99,7 +101,16 @@ async fn poll_skills(
                     biased;
                     _ = enabled.changed() => None,
                     _ = playing.changed() => None,
-                    result = live.active_player_skills() => result.ok(),
+                    result = async {
+                        if !started {
+                            started = live.game_started().await.unwrap_or(false);
+                        }
+                        if started {
+                            live.active_player_skills().await.ok()
+                        } else {
+                            None
+                        }
+                    } => result,
                 };
                 update.send_replace(player.and_then(|player| plan.next_skill(player.level, player.ranks())));
             }

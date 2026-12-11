@@ -309,6 +309,13 @@ button:focus-visible {
   background: transparent;
 }
 
+.tier-sidebar hr {
+  width: 2.25rem;
+  margin: 0;
+  border: 0;
+  border-top: 0.0625rem solid #1d273a;
+}
+
 .tier-sidebar button[aria-pressed='false']:enabled:hover {
   background: #1f2838;
 }
@@ -813,8 +820,18 @@ thead th:has(> .tier-sort-button) {
   cursor: pointer;
 }
 
+/* 정렬 표시는 칸 전체가 아니라 제목 아래 짧은 막대. */
 thead th[aria-sort] {
-  box-shadow: inset 0 -0.125rem 0 var(--accent);
+  background-image: linear-gradient(var(--accent), var(--accent));
+  background-position: center bottom;
+  background-size: 2rem 0.125rem;
+  background-repeat: no-repeat;
+}
+
+/* # 열은 좁아서 표 왼쪽 끝부터 채우고, 오른쪽은 다른 막대처럼 띄운다. */
+thead th[aria-sort]:first-child {
+  background-position: left bottom;
+  background-size: calc(100% - 0.375rem) 0.125rem;
 }
 
 thead th[aria-sort] .tier-sort-button {
@@ -1975,6 +1992,10 @@ li[data-selected] .build-asset {
 .augment-search input::placeholder { color: var(--muted); }
 
 /* 도구줄 오른쪽 끝 검색 칸: 옆 선택 상자와 같은 높이·글자(13px/600) */
+.tier-toolbar > .augment-search {
+  margin-inline-start: auto;
+}
+.tier-toolbar > .augment-search,
 .tier-toolbar .aram-mode-tabs > .augment-search {
   flex: none;
   inline-size: 13rem;
@@ -5028,3 +5049,204 @@ html[data-champ-select=""] .title-bar::after {
 .live-page button:disabled svg { animation: live-spin 0.8s linear infinite; }
 @keyframes live-spin { to { rotate: 1turn; } }
 @media (prefers-reduced-motion: reduce) { .live-page button:disabled svg { animation: none; } }
+
+/* 챔피언 패치 내역: 머리글의 보조 버튼과 오른쪽 서랍 */
+/* 머리글 오른쪽 묶음: 라인 선택 위, 패치 내역(글자 링크) 아래. 오른쪽 끝을 맞춘다 */
+.build-header-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.375rem;
+  /* 초상화(5rem + 바깥 링 2px)와 같은 높이: 라인 선택은 윗선, 패치 내역은 아랫선에 맞는다 */
+  block-size: calc(5rem + 4px);
+  margin-inline-start: auto;
+}
+
+.patch-history-button {
+  padding: 0.125rem 0.375rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: #9facc6;
+  font: inherit;
+  font-size: 0.75rem;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background-color var(--select-motion), color var(--select-motion);
+}
+
+/* hover는 글자만 하얗게(배경·테두리 없음, 12-11 사용자) */
+.patch-history-button:enabled:hover { border: 0; background: transparent; color: #fff; }
+
+.patch-drawer {
+  /* 빠르게 나와서 길게 감속, 닫힐 때는 조금 짧게 */
+  --patch-drawer-motion: 360ms cubic-bezier(0.32, 0.72, 0, 1);
+  --patch-drawer-exit: 280ms cubic-bezier(0.4, 0, 0.2, 1);
+  position: fixed;
+  inset: var(--title-bar-height) 0 0 auto; /* 창 제목 표시줄은 가리지 않는다 */
+  width: 26.25rem;
+  max-width: 100%;
+  height: calc(100% - var(--title-bar-height));
+  max-height: calc(100% - var(--title-bar-height));
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-left: 0.0625rem solid #212937;
+  background: #192030;
+  color: #e9ecf1;
+  animation: patch-drawer-in var(--patch-drawer-motion) both;
+}
+
+.patch-drawer::backdrop {
+  top: var(--title-bar-height, 32px);
+  background: rgb(0 0 0 / 55%);
+  animation: patch-backdrop-in var(--patch-drawer-motion) both;
+}
+
+.patch-drawer[data-closing] { animation: patch-drawer-out var(--patch-drawer-exit) both; }
+.patch-drawer[data-closing]::backdrop { animation: patch-backdrop-out var(--patch-drawer-exit) both; }
+
+/* 0ms면 animationend를 놓칠 수 있어 1ms */
+@media (prefers-reduced-motion: reduce) {
+  .patch-drawer { --patch-drawer-motion: 1ms linear; --patch-drawer-exit: 1ms linear; }
+}
+
+@keyframes patch-drawer-in { from { transform: translateX(100%); } }
+@keyframes patch-drawer-out { to { transform: translateX(100%); } }
+@keyframes patch-backdrop-in { from { opacity: 0; } }
+@keyframes patch-backdrop-out { to { opacity: 0; } }
+
+.patch-drawer-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.patch-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 0.0625rem solid #212937;
+}
+
+.patch-drawer-header h2 { margin: 0; font-size: 1rem; }
+
+.patch-drawer-header button {
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: #9facc6;
+  cursor: pointer;
+}
+
+.patch-drawer-header button:hover { background: #1f2838; color: #e9ecf1; }
+
+.patch-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.875rem;
+  background: #0f141f;
+}
+
+.patch-drawer:focus { outline: 0; }
+
+.patch-drawer-status { color: #9facc6; font-size: 0.8125rem; }
+
+/* 패치 머리줄 박스 + 아래에 변경 항목 박스들. 패치 사이는 더 넓게 띄운다. */
+.patch-group + .patch-group { margin-block-start: 1.25rem; }
+
+.patch-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin: 0;
+  padding: 0.625rem 0.875rem;
+  border-radius: 0.625rem;
+  background: #232d40;
+  font-size: 1.0625rem;
+}
+
+.patch-group time { color: #9facc6; font-size: 0.75rem; font-weight: 500; }
+.patch-counts { display: flex; gap: 0.375rem; margin-inline-start: auto; }
+
+.patch-change {
+  position: relative;
+  margin-block-start: 0.5rem;
+  padding: 0.75rem 0.875rem;
+  border: 0.0625rem solid #283246;
+  border-radius: 0.625rem;
+  background: #192030;
+}
+
+/* 스킬 변경: 아이콘은 왼쪽, 이름과 항목은 그 옆 */
+.patch-change[data-skill] { padding-inline-start: 4.125rem; }
+.patch-skill {
+  position: absolute;
+  inset-block-start: 0.75rem;
+  inset-inline-start: 0.875rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.375rem;
+}
+
+.patch-change h4 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.5rem;
+  color: #5cb8ff;
+  font-size: 0.8125rem;
+}
+
+.patch-change p {
+  margin: 0;
+  color: #9facc6;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.patch-change p + p { margin-block-start: 0.25rem; }
+
+/* 수치 변경: 전은 흐리게, 후는 밝게, 달라진 숫자는 버프/너프 색 */
+.patch-change > * + .patch-diff,
+.patch-diff + p {
+  margin-block-start: 0.75rem;
+  padding-block-start: 0.75rem;
+  border-block-start: 0.0625rem solid #2f3a51;
+}
+.patch-change > h4 + .patch-diff { margin-block-start: 0; padding-block-start: 0; border-block-start: 0; }.patch-diff h5 { margin: 0 0 0.625rem; font-size: 0.875rem; }
+.patch-diff dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.0625rem 0.625rem;
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.patch-diff dt { color: #6b7893; font-size: 0.6875rem; font-weight: 600; }
+.patch-diff dd { margin: 0; color: #8591aa; }
+.patch-diff dd.patch-after { color: #fff; font-weight: 600; }
+.patch-after em { color: #8fe36b;font-style: normal; font-weight: 700; }
+.patch-change[data-label='nerf'] .patch-after em { color: #ff8a8a; }
+
+.patch-label {
+  padding: 0.0625rem 0.375rem;
+  border-radius: 0.1875rem;
+  background: #2a3549;
+  color: #c5cede;
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+
+.patch-label[data-label='buff'] { background: #7ddc5a2e; color: #8fe36b; }
+.patch-label[data-label='nerf'] { background: #eb57572e; color: #ff8a8a; }

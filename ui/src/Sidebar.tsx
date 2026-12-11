@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import homeIcon from './assets/modes/home.png';
 import riftIcon from './assets/modes/rift.png';
 import aramIcon from './assets/modes/aram.png';
 import arenaIcon from './assets/modes/arena.png';
@@ -17,10 +18,12 @@ export const aramIconUrl = aramIcon;
 /** active는 챔프 선택·게임에서 넘어온 픽이 있음. current는 이미 내 픽 빌드를 보는 중. */
 export const PickReturnContext = createContext<{ go: () => void; current: boolean; active: boolean } | null>(null);
 
-export function Sidebar({ mode, aramDisabled, onModeChange, team = false, onTeam, settings = false, onSettings }: {
+export function Sidebar({ mode, aramDisabled, onModeChange, home = false, onHome, team = false, onTeam, settings = false, onSettings }: {
   mode: TierMode;
   aramDisabled: boolean;
   onModeChange: (mode: TierMode) => void;
+  home?: boolean;
+  onHome: () => void;
   team?: boolean;
   onTeam: () => void;
   settings?: boolean;
@@ -29,12 +32,17 @@ export function Sidebar({ mode, aramDisabled, onModeChange, team = false, onTeam
   const live = useContext(PickReturnContext);
   return (
     <div className="tier-sidebar" role="group" aria-label="게임 모드 선택">
+      <button type="button" aria-label="홈" aria-pressed={home} onClick={onHome}>
+        <img src={homeIcon} alt="" width={28} height={28} draggable={false} />
+        <span className="tier-sidebar-tip" aria-hidden="true">홈</span>
+      </button>
+      <hr />
       {modes.map(({ id, label, icon }) => (
         <button
           key={id}
           type="button"
           aria-label={label}
-          aria-pressed={!live?.current && !team && !settings && mode === id}
+          aria-pressed={!live?.current && !home && !team && !settings && mode === id}
           disabled={id === 'aram' && aramDisabled}
           onClick={() => onModeChange(id)}
         >

@@ -201,6 +201,18 @@ export function useChampionCounters(
       }
     }
 
+    // 검색으로 행이 빠졌다가 다시 생기므로 새 행도 관찰한다.
+    const rowChanges = new MutationObserver(records => {
+      for (const { addedNodes, removedNodes } of records) {
+        for (const node of Array.from(removedNodes)) {
+          observer.unobserve(node as Element);
+          onScreen.delete(Number((node as HTMLTableRowElement).dataset.championId));
+        }
+        if (observing) for (const node of Array.from(addedNodes)) observer.observe(node as Element);
+      }
+    });
+    rowChanges.observe(body, { childList: true });
+
     visibility.current.update = updateVisibility;
     document.addEventListener('visibilitychange', updateVisibility);
     updateVisibility();
@@ -212,6 +224,7 @@ export function useChampionCounters(
       active = false;
       visibility.current.update = () => {};
       observer.disconnect();
+      rowChanges.disconnect();
       document.removeEventListener('visibilitychange', updateVisibility);
       window.clearInterval(interval);
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);

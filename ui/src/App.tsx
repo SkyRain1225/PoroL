@@ -3,7 +3,7 @@ import type { CSSProperties, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import type { MayhemChampionRow, ModeChampion, ModeQuery, OpggMode, ChampionCounters, ChampionMatchup, TierId, GameData, Lane, PatchVersion, Skill, TierApi, TierEntry } from './api/tierApi';
-import { Arena, TierSortHeader, tierIcons } from './Arena';
+import { Arena, AugmentEmpty, SearchBox, TierSortHeader, nameMatches, searchableName, tierIcons } from './Arena';
 import { ArenaChampion } from './ArenaChampion';
 import { BenchStrip } from './BenchStrip';
 import { ChampionBuild, keepRunesOnReturn, resetRuneMemory } from './ChampionBuild';
@@ -320,8 +320,9 @@ type TierSortColumn = Exclude<(typeof tierTableColumns)[number]['column'], 'cham
 type TierSort = { column: TierSortColumn; direction: 'ascending' | 'descending' };
 
 const TierTable = memo(function TierTable({
-  entries, label, lane, counterQuery, requestCounters, visible, onBuildOpen, sort, onSortChange,
+  entries, query, label, lane, counterQuery, requestCounters, visible, onBuildOpen, sort, onSortChange,
 }: {
+  query: string;
   sort: TierSort;
   onSortChange: (column: TierSortColumn) => void;
   entries: TierEntry[];
@@ -339,8 +340,10 @@ const TierTable = memo(function TierTable({
   const sortedEntries = useMemo(() => {
     const { column, direction } = sort;
     const order = direction === 'ascending' ? 1 : -1;
-    return [...entries].sort((a, b) => order * (a[column] - b[column]) || a.rank - b.rank);
-  }, [entries, sort]);
+    const needle = searchableName(query);
+    return entries.filter((entry) => nameMatches(searchableName(entry.name), needle))
+      .sort((a, b) => order * (a[column] - b[column]) || a.rank - b.rank);
+  }, [entries, query, sort]);
 
   return (
     <>
@@ -392,6 +395,7 @@ const TierTable = memo(function TierTable({
           ))}
         </tbody>
       </table>
+      {sortedEntries.length === 0 && <AugmentEmpty className="search-empty" message="검색 결과가 없습니다." />}
       {showCounters && <CounterTooltip bodyRef={bodyRef} entries={sortedEntries} counters={counters} visible={visible} />}
     </>
   );
@@ -571,6 +575,7 @@ export function App({
   const [mode, setMode] = useState<TierMode>('rift');
   const [riftLane, setRiftLane] = useState<RiftLane>('top');
   const [aramTab, setAramTab] = useState<AramTab>('mayhem');
+  const [championQuery, setChampionQuery] = useState('');
   const [tierSort, setTierSort] = useState<TierSort>({ column: 'rank', direction: 'ascending' });
   const changeTierSort = useCallback((column: TierSortColumn) => {
     setTierSort((current) => {
@@ -629,7 +634,7 @@ export function App({
   }>({ selection: null, trail: [] });
   const [mayhemSelection, setMayhemSelection] = useState<MayhemChampionRow | null>(null);
   const [augmentList, setAugmentList] = useState(false);
-  const [sidebarPage, setSidebarPage] = useState<'tiers' | 'settings' | 'team' | 'live'>('tiers');
+  const [sidebarPage, setSidebarPage] = useState<'tiers' | 'home' | 'settings' | 'team' | 'live'>('tiers');
   const settingsOpen = sidebarPage === 'settings';
   const teamOpen = sidebarPage === 'team';
   const [installStarted, setInstallStarted] = useState(false);
@@ -1012,7 +1017,7 @@ export function App({
     openPage('team');
   }
 
-  function openPage(page: 'team' | 'live') {
+  function openPage(page: 'home' | 'team' | 'live') {
     clearPendingPick();
     returnPosition.current = undefined;
     setBuildSelection(null);
@@ -1196,7 +1201,7 @@ export function App({
       active: canReturnToPick,
     }}>
     <span className="build-sr-only" role="status">{champSelecting ? '챔피언 선택 중' : ''}</span>
-    {!detailOpen && <TitleBar crumbs={settingsOpen ? ['설정'] : teamOpen ? ['팀 나누기'] : sidebarPage === 'live' ? ['실시간 픽'] : listCrumbs} />}
+    {!detailOpen && <TitleBar crumbs={sidebarPage === 'home' ? ['홈'] : settingsOpen ? ['설정'] : teamOpen ? ['팀 나누기'] : sidebarPage === 'live' ? ['실시간 픽'] : listCrumbs} />}
     {shownBench && (
       <BenchStrip bench={shownBench} aramChampions={shownBench.mode === 'aram' ? benchAramList?.entries : undefined}
         mayhemChampions={mayhemList?.entries} gameData={gameData} swapping={benchSwapping}
@@ -1204,7 +1209,8 @@ export function App({
     )}
     <div className="tier-layout" hidden={detailOpen}>
       {!detailOpen && (
-        <Sidebar mode={mode} aramDisabled={false} team={teamOpen} onTeam={openTeam}
+        <Sidebar mode={mode} aramDisabled={false} home={sidebarPage === 'home'} onHome={() => openPage('home')}
+          team={teamOpen} onTeam={openTeam}
           settings={settingsOpen} onSettings={() => { clearPendingPick(); setSidebarPage('settings'); }}
           onModeChange={next => { clearPendingPick(); setSidebarPage('tiers'); setMode(next); }} />
       )}
@@ -1342,6 +1348,10 @@ export function App({
           </div>
         </section>}
         <TeamBuilder api={api} active={teamOpen && !detailOpen} />
+        {sidebarPage === 'home' && <section className="live-page" aria-label="홈">
+          <h1>홈</h1>
+          <p>아직 준비 중이에요.</p>
+        </section>}
         {sidebarPage === 'live' && <section className="live-page" aria-label="실시간 픽">
           <img src={waitingEmote} alt="" width={120} height={120} decoding="async"
             onError={({ currentTarget }) => { currentTarget.hidden = true; }} />
@@ -1363,6 +1373,10 @@ export function App({
           {mode === 'rift' && <div className="tier-filters">
             {filters}
           </div>}
+          <SearchBox label="챔피언 검색" value={championQuery} onChange={(value) => {
+            setChampionQuery(value);
+            if (panelRef.current) panelRef.current.scrollTop = 0;
+          }} />
           {mode === 'rift' ? <div className="lane-picker" role="group" aria-label="라인 선택">
             {lanes.map(({ id, label, icon }) => (
               <button
@@ -1404,6 +1418,7 @@ export function App({
               ? <TierTable
                   key={`${lane}:${counterQuery?.tier}:${counterQuery?.version}`}
                   entries={entries}
+                  query={championQuery}
                   sort={tierSort}
                   onSortChange={changeTierSort}
                   label={`${laneLabel} 챔피언 티어표`}
@@ -1433,7 +1448,7 @@ export function App({
       </main>
     </div>
     {detailOpen && <div className="detail-layout">
-    <Sidebar mode={mode} aramDisabled={false} onTeam={openTeam} onSettings={() => {
+    <Sidebar mode={mode} aramDisabled={false} onHome={() => openPage('home')} onTeam={openTeam} onSettings={() => {
       setBuildSelection(null);
       leaveArenaChampion();
       setMayhemSelection(null);

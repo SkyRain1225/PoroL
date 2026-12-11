@@ -295,6 +295,13 @@ impl LolpsCounters {
             ])
     }
 
+    pub(crate) fn patch_history_request(&self, champion_id: ChampionId) -> RequestBuilder {
+        let champion_id = champion_id.0;
+        self.client.get(format!(
+            "https://lol.ps/api/champ/{champion_id}/patch-history.json"
+        ))
+    }
+
     pub(crate) fn duo_request(&self, query: CounterQuery, duo_id: u32) -> RequestBuilder {
         self.client
             .get("https://lol.ps/api/lab/duo-list.json")

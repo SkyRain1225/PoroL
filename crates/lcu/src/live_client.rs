@@ -31,6 +31,40 @@ impl LiveClient {
             .map_err(|_| LcuError::SessionUnavailable)?;
         decode(response).await
     }
+
+    /// False while the loading screen is still up: the client reports the game
+    /// as in progress before the game itself has started.
+    pub async fn game_started(&self) -> Result<bool> {
+        let response = self
+            .0
+            .get("https://127.0.0.1:2999/liveclientdata/eventdata")
+            .send()
+            .await
+            .map_err(|_| LcuError::SessionUnavailable)?;
+        decode::<EventData>(response)
+            .await
+            .map(|data| data.has_game_start())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct EventData {
+    events: Vec<Event>,
+}
+
+impl EventData {
+    fn has_game_start(&self) -> bool {
+        self.events
+            .iter()
+            .any(|event| event.event_name == "GameStart")
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Event {
+    event_name: String,
 }
 
 #[derive(Deserialize)]
@@ -64,6 +98,19 @@ struct Ability {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn game_starts_only_after_the_start_event() {
+        let started = |json| {
+            serde_json::from_str::<EventData>(json)
+                .unwrap()
+                .has_game_start()
+        };
+        assert!(!started(r#"{"Events":[]}"#));
+        assert!(started(
+            r#"{"Events":[{"EventID":0,"EventName":"GameStart","EventTime":0.02}]}"#
+        ));
+    }
 
     #[test]
     fn reads_only_level_and_ability_ranks() {

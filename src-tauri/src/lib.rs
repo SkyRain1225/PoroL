@@ -15,6 +15,7 @@ use data::{
     blitz_arena::{ArenaAugment, BlitzArena},
     counters::{ChampionCounters, LolpsCounters},
     lolps::LolpsTierSource,
+    patch_history::PatchChange,
     lolps_build::{self, RiftBuild},
     lolps_synergy::{self, SynergyGroup},
     opgg::{self, Opgg},
@@ -423,6 +424,21 @@ async fn champion_counters(
         .map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+async fn champion_patch_history(
+    champion_id: ChampionId,
+    state: State<'_, TierState>,
+) -> Result<Vec<PatchChange>, String> {
+    let Some(sources) = &state.0 else {
+        return Err("lolps-unavailable".to_string());
+    };
+    sources
+        .counters
+        .patch_history(champion_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
 fn champion_lane(lane: &str) -> Option<Lane> {
     match lane {
         "top" => Some(Lane::Top),
@@ -762,6 +778,7 @@ pub fn run() -> tauri::Result<()> {
             tier_versions,
             tier_list,
             champion_counters,
+            champion_patch_history,
             rift_build,
             rift_synergy,
             saved_rift_build,

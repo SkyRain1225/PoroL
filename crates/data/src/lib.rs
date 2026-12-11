@@ -7,6 +7,7 @@ pub mod lolps_build;
 pub mod lolps_mayhem;
 pub mod lolps_synergy;
 pub mod opgg;
+pub mod patch_history;
 
 use std::{
     collections::HashMap,

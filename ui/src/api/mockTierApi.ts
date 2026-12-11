@@ -360,6 +360,12 @@ export const mockTierApi: TierApi = {
       isOp: index === 0 || index === 2,
     }));
   },
+  async patchHistory() {
+    return [
+      { patch: '26.12', date: '2026-06-10', label: 'buff', content: 'E - 반격\n피해량: 4% ⇒ 4.5%' },
+      { patch: '26.10', date: null, label: null, content: '버그 수정: 예시 문구' },
+    ];
+  },
   async counters(championId, { lane, version }) {
     const rows = lane === 'aram' ? [] : rowsByLane[lane];
     const index = rows.findIndex(([id]) => id === championId);

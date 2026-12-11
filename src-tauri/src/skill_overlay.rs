@@ -41,19 +41,18 @@ impl Plan {
             return None;
         }
         let free_r = match self.champion_id {
-            // Karma has one free rank and can spend points on subsequent R ranks.
-            43 => 1,
-            // Elise, Nidalee and Jayce start with R. Suppress the overlay at and
-            // after level 6 until their later rank behavior is verified in Live Client Data.
-            60 | 76 | 126 if level < 6 => 1,
+            // Karma, Elise, Nidalee and Jayce start with one free rank of R.
+            43 | 60 | 76 | 126 => 1,
             // Alternate skill systems or ability sets that can change during play.
-            60 | 76 | 126 | 77 | 102 | 150 | 234 | 240 | 517 | 523 | 910 => return None,
+            77 | 102 | 150 | 234 | 240 | 517 | 523 | 910 => return None,
             _ => 0,
         };
         let mut invested = ranks;
         invested[Skill::R as usize] = invested[Skill::R as usize].checked_sub(free_r)?;
-        let basic_cap = level.div_ceil(2).min(5);
-        let ultimate_cap = if matches!(self.champion_id, 60 | 76 | 126) {
+        // Jayce never levels R and takes each basic skill to six instead.
+        let jayce = self.champion_id == 126;
+        let basic_cap = level.div_ceil(2).min(if jayce { 6 } else { 5 });
+        let ultimate_cap = if jayce {
             0
         } else {
             [6, 11, 16]
@@ -319,11 +318,26 @@ mod tests {
             assert_eq!(plan.next_skill(2, [1, 0, 0, 1]), Some(W));
             assert_eq!(plan.next_skill(2, [1, 0, 0, 0]), None);
         }
-        assert_eq!(plan(43).next_skill(6, [3, 1, 1, 1]), Some(R));
-        assert_eq!(plan(43).next_skill(6, [3, 1, 1, 2]), None);
-        for champion in [60, 76, 126, 77, 523] {
+        // Karma, Elise and Nidalee spend a point on R at six.
+        for champion in [43, 60, 76] {
+            assert_eq!(plan(champion).next_skill(6, [3, 1, 1, 1]), Some(R));
+            assert_eq!(plan(champion).next_skill(6, [3, 1, 1, 2]), None);
+        }
+        for champion in [77, 523] {
             assert_eq!(plan(champion).next_skill(6, [3, 1, 1, 1]), None);
         }
+    }
+
+    #[test]
+    fn jayce_levels_basic_skills_to_six_and_never_r() {
+        let jayce = Plan {
+            champion_id: 126,
+            order: vec![Q, W, E, Q, Q, W, Q, W, Q, W, Q, W, W, E, E, E, E, E],
+        };
+        assert_eq!(jayce.next_skill(6, [3, 1, 1, 1]), Some(W));
+        assert_eq!(jayce.next_skill(11, [5, 4, 1, 1]), Some(Q)); // sixth rank of Q
+        assert_eq!(jayce.next_skill(18, [6, 6, 5, 1]), Some(E));
+        assert_eq!(jayce.next_skill(18, [6, 6, 6, 1]), None);
     }
 
     #[test]

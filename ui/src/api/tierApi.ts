@@ -201,7 +201,15 @@ export type TeamLobby =
   | { status: 'offline' | 'noLobby' }
   | { status: 'ready'; participants: TeamParticipant[] };
 
+export interface PatchChange {
+  patch: string;
+  date: string | null;
+  label: string | null;
+  content: string;
+}
+
 export interface TierApi {
+  patchHistory(championId: number): Promise<PatchChange[]>;
   teamLobby(): Promise<TeamLobby>;
   modeList(mode: OpggMode, query: ModeQuery): Promise<ModeList>;
   modeBuild(mode: OpggMode, key: string, query: ModeQuery): Promise<ModeBuild>;
