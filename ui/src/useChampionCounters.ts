@@ -13,6 +13,9 @@ export type CounterQuery = ChampionQuery;
 
 type CounterRequest = (championId: number, query: CounterQuery) => Promise<ChampionCounters>;
 const refreshInterval = 60 * 60_000;
+// 티어표를 나갔다 들어와도 다시 받지 않도록 성공한 결과를 잠시 들고 있는다. 1시간 갱신 주기보다 짧아야 갱신이 막히지 않는다.
+const resultTtl = 30 * 60_000;
+const resultLimit = 2048;
 const maxRetryDelay = 10 * 60_000;
 
 function sameMatchups(previous: ChampionMatchup[], next: ChampionMatchup[]) {
@@ -26,10 +29,15 @@ export function useCounterRequests(api: TierApi): CounterRequest {
   return useMemo(() => {
     const inFlight = new Map<string, Promise<ChampionCounters>>();
     const failures = new Map<string, { request: Promise<ChampionCounters>; expiresAt: number }>();
+    const done = new Map<string, { result: ChampionCounters; expiresAt: number }>();
 
     return (championId, options) => {
       const { lane, tier, version } = options;
       const key = `${championId}:${lane}:${tier}:${version}`;
+      const cached = done.get(key);
+      if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.result);
+      done.delete(key);
+
       const pending = inFlight.get(key);
       if (pending) return pending;
 
@@ -51,6 +59,10 @@ export function useCounterRequests(api: TierApi): CounterRequest {
           failures.set(key, { request, expiresAt: Date.now() + failureTtl });
           const oldest = failures.keys().next();
           if (failures.size > failureLimit && !oldest.done) failures.delete(oldest.value);
+        } else {
+          done.set(key, { result, expiresAt: Date.now() + resultTtl });
+          const oldest = done.keys().next();
+          if (done.size > resultLimit && !oldest.done) done.delete(oldest.value);
         }
         return result;
       });

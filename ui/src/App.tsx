@@ -17,6 +17,7 @@ import { MayhemChampion } from './MayhemChampion';
 import { PickReturnContext, Sidebar, aramIconUrl } from './Sidebar';
 import type { TierMode } from './Sidebar';
 import { Skeleton, TierSkeleton } from './Skeleton';
+import { Home } from './Home';
 import { GoHomeContext, TitleBar } from './TitleBar';
 import { TeamBuilder } from './TeamBuilder';
 import bottomIcon from './assets/lanes/bottom.svg';
@@ -1353,10 +1354,7 @@ export function App({
           </div>
         </section>}
         <TeamBuilder api={api} active={teamOpen && !detailOpen} />
-        {sidebarPage === 'home' && <section className="live-page" aria-label="홈">
-          <h1>홈</h1>
-          <p>아직 준비 중이에요.</p>
-        </section>}
+        {sidebarPage === 'home' && <Home />}
         {sidebarPage === 'live' && <section className="live-page" aria-label="실시간 픽">
           <img src={waitingEmote} alt="" width={120} height={120} decoding="async"
             onError={({ currentTarget }) => { currentTarget.hidden = true; }} />
