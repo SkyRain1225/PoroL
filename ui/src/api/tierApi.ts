@@ -9,6 +9,8 @@ export interface PatchVersion {
 
 export interface TierEntry {
   rank: number;
+  /** Previous patch rank minus current rank (positive means moved up). */
+  rankChange?: number | null;
   championId: number;
   name: string;
   winRate: number;
@@ -112,6 +114,7 @@ export interface ModeChampion {
   id: number; key: string; name: string; image_url: string;
   tier: number | null; rank: number | null; win_rate: number | null; pick_rate: number | null;
   avg_place?: number | null;
+  rank_change?: number | null;
 }
 export interface ModeList { entries: ModeChampion[]; versions: string[]; patch: string }
 export interface ModeBuild {

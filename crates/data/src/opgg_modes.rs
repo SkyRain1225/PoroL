@@ -45,6 +45,8 @@ pub struct ModeChampion {
     image_url: String,
     tier: Option<u8>,
     rank: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rank_change: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     avg_place: Option<f64>,
     win_rate: Option<f64>,

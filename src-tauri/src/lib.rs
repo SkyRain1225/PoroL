@@ -326,6 +326,7 @@ async fn tier_versions(state: State<'_, TierState>) -> Result<Vec<VersionRow>, S
 #[serde(rename_all = "camelCase")]
 struct TierRow {
     rank: u32,
+    rank_change: Option<i32>,
     champion_id: u32,
     name: String,
     win_rate: f64,
@@ -383,6 +384,7 @@ async fn tier_list(
             let id = entry.champion_id.0;
             TierRow {
                 rank: entry.rank,
+                rank_change: entry.rank_change,
                 champion_id: id,
                 name: entry.name_kr.unwrap_or_else(|| format!("#{id}")),
                 win_rate: entry.win_rate,
@@ -767,6 +769,7 @@ pub fn run() -> tauri::Result<()> {
             augment_watch::set_augment_overlay_enabled,
             skill_overlay::set_skill_overlay_enabled,
             skill_overlay::set_skill_overlay_order,
+            skill_overlay::set_in_game_skill_order,
             apply_rune_page,
             apply_item_set,
             apply_summoner_spells,

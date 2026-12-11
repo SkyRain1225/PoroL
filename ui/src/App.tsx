@@ -3,7 +3,7 @@ import type { CSSProperties, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import type { MayhemChampionRow, ModeChampion, ModeQuery, OpggMode, ChampionCounters, ChampionMatchup, TierId, GameData, Lane, PatchVersion, Skill, TierApi, TierEntry } from './api/tierApi';
-import { Arena, AugmentEmpty, SearchBox, TierSortHeader, nameMatches, searchableName, tierIcons } from './Arena';
+import { Arena, AugmentEmpty, RankCell, SearchBox, TierSortHeader, nameMatches, searchableName, tierIcons } from './Arena';
 import { ArenaChampion } from './ArenaChampion';
 import { BenchStrip } from './BenchStrip';
 import { ChampionBuild, keepRunesOnReturn, resetRuneMemory } from './ChampionBuild';
@@ -11,12 +11,13 @@ import { applyItemSetRequest, cancelItemSetApply, type ItemSetRequest } from './
 import { applySpellRequest, cancelSpellApply, type FlashKey, type SpellRequest } from './spellApply';
 import { tauriTierApi } from './api/tauriTierApi';
 import { useLcuChampSelect, type LcuBench, type LcuPick } from './useLcuChampSelect';
+import { useInGameSkillOrder } from './useInGameSkillOrder';
 import { Mayhem } from './Mayhem';
 import { MayhemChampion } from './MayhemChampion';
 import { PickReturnContext, Sidebar, aramIconUrl } from './Sidebar';
 import type { TierMode } from './Sidebar';
 import { Skeleton, TierSkeleton } from './Skeleton';
-import { TitleBar } from './TitleBar';
+import { GoHomeContext, TitleBar } from './TitleBar';
 import { TeamBuilder } from './TeamBuilder';
 import bottomIcon from './assets/lanes/bottom.svg';
 import jungleIcon from './assets/lanes/jungle.svg';
@@ -271,7 +272,7 @@ const TierRow = memo(function TierRow({ tierStart, eager, showCounters, canOpenB
   const ChampionInfo = canOpenBuild ? 'button' : 'span';
   return (
     <tr className={tierStart ? 'tier-start' : undefined} data-tier={entry.isOp ? 0 : entry.tier} data-champion-id={entry.championId}>
-      <td className="wide-column rank">{entry.rank}</td>
+      <RankCell rank={entry.rank} change={entry.rankChange} />
       <th scope="row" className="champion">
         <ChampionInfo className="champion-info" type={canOpenBuild ? 'button' : undefined} data-champion-id={entry.championId}>
           <span className="portrait-wrap">
@@ -352,10 +353,12 @@ const TierTable = memo(function TierTable({
           <tr>
             {tierTableColumns.map(({ column, label, className }) => {
               const direction = sort.column === column ? sort.direction : undefined;
-              return (
+              const header = (
                 <TierSortHeader key={column} label={label} className={className} direction={direction}
+                  colSpan={column === 'rank' ? 2 : undefined}
                   onSort={() => onSortChange(column === 'champion' ? 'rank' : column)} />
               );
+              return header;
             })}
             {showCounters && (
               <>
@@ -634,7 +637,7 @@ export function App({
   }>({ selection: null, trail: [] });
   const [mayhemSelection, setMayhemSelection] = useState<MayhemChampionRow | null>(null);
   const [augmentList, setAugmentList] = useState(false);
-  const [sidebarPage, setSidebarPage] = useState<'tiers' | 'home' | 'settings' | 'team' | 'live'>('tiers');
+  const [sidebarPage, setSidebarPage] = useState<'tiers' | 'home' | 'settings' | 'team' | 'live'>('home');
   const settingsOpen = sidebarPage === 'settings';
   const teamOpen = sidebarPage === 'team';
   const [installStarted, setInstallStarted] = useState(false);
@@ -936,6 +939,7 @@ export function App({
   const versionsRequest = useRef<{ api: TierApi; promise: Promise<PatchVersion[]> }>();
   const retryVersions = useRef<() => void>();
   const version = selectedVersion ?? (versions ? versions[0]?.id ?? null : snapshot?.version ?? null);
+  useInGameSkillOrder(canAutoApply && inGame, { api, riftLane, tier, version, modeQueries });
   const patchListFailed = versions === null && patchFailure === api;
   const list = useLolpsList(api, mode === 'rift', versions !== null,
     lane, tier, version, snapshot);
@@ -1200,6 +1204,7 @@ export function App({
       current: viewingPick || sidebarPage === 'live',
       active: canReturnToPick,
     }}>
+    <GoHomeContext.Provider value={sidebarPage === 'home' && !detailOpen ? undefined : () => openPage('home')}>
     <span className="build-sr-only" role="status">{champSelecting ? '챔피언 선택 중' : ''}</span>
     {!detailOpen && <TitleBar crumbs={sidebarPage === 'home' ? ['홈'] : settingsOpen ? ['설정'] : teamOpen ? ['팀 나누기'] : sidebarPage === 'live' ? ['실시간 픽'] : listCrumbs} />}
     {shownBench && (
@@ -1404,7 +1409,8 @@ export function App({
           tabIndex={hasRows ? 0 : undefined}
         >
           {loading && !hasRows && <TierSkeleton columns={[
-            ...tierTableColumns.map(column => column.className),
+            ...tierTableColumns.flatMap(({ column, className }) =>
+              column === 'rank' ? [className, 'wide-column rank-change-column'] : [className]),
             ...(lane === 'aram' ? [] : ['counter-column']),
           ]} />}
           {failed && (
@@ -1481,6 +1487,7 @@ export function App({
         lanes={lanes} tier={tier} version={version} onBack={closeBuild} />
     )}
     </div>}
+    </GoHomeContext.Provider>
     </PickReturnContext.Provider>
   );
 }

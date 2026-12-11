@@ -150,13 +150,15 @@ pub async fn lookup(
             .and_then(std::result::Result::ok);
         Ok(body)
     };
-    let ((body, mut build), spellitem, runes) = tokio::try_join!(
+    let ((body, mut build), spellitem, runes, versus) = tokio::try_join!(
         summary,
         optional_body(counters.spellitem_request(query)),
         optional_body(counters.runestatperk_request(query)),
+        optional_body(counters.versus_request(query)),
     )?;
     let spellitem = spellitem.filter(|body| apply_spellitem(&mut build, body, query));
     let runes = runes.filter(|body| apply_runestatperk(&mut build, body, query));
+    let versus = versus.filter(|body| apply_versus(&mut build, body));
     if let Some(dir) = cache_dir {
         let path = saved_path(&dir, champion, query.lane_id, filter);
         let _ = tokio::task::spawn_blocking(move || {
@@ -167,6 +169,7 @@ pub async fn lookup(
                 &body,
                 spellitem.as_deref(),
                 runes.as_deref(),
+                versus.as_deref(),
             )
         })
         .await;
@@ -183,7 +186,7 @@ pub async fn saved(
     let lane_id = rift_lane_id(lane)?;
     let path = saved_path(&cache_dir, champion, lane_id, filter);
     tokio::task::spawn_blocking(move || {
-        let (version_id, body, spellitem, runes) = {
+        let (version_id, body, spellitem, runes, versus) = {
             let _writer = CACHE_WRITER.lock().ok()?;
             let (version_id, body) = read_saved_body(&path)?;
             if filter.version_id.is_some_and(|id| id != version_id) {
@@ -191,7 +194,8 @@ pub async fn saved(
             }
             let spellitem = read_saved_body(&path.with_extension("cores"));
             let runes = read_saved_body(&path.with_extension("runes"));
-            (version_id, body, spellitem, runes)
+            let versus = read_saved_body(&path.with_extension("versus"));
+            (version_id, body, spellitem, runes, versus)
         };
         let query = CounterQuery {
             champion_id: champion,
@@ -209,6 +213,11 @@ pub async fn saved(
             && runes_version == version_id
         {
             apply_runestatperk(&mut build, &body, query);
+        }
+        if let Some((versus_version, body)) = versus
+            && versus_version == version_id
+        {
+            apply_versus(&mut build, &body);
         }
         Some(build)
     })
@@ -244,6 +253,7 @@ fn save(
     body: &str,
     spellitem: Option<&str>,
     runes: Option<&str>,
+    versus: Option<&str>,
 ) -> io::Result<()> {
     let _writer = CACHE_WRITER
         .lock()
@@ -257,6 +267,8 @@ fn save(
     let runes_path = path.with_extension("runes");
     remove_if_present(&cores_path)?;
     remove_if_present(&runes_path)?;
+    let versus_path = path.with_extension("versus");
+    remove_if_present(&versus_path)?;
     write_saved_body(path, version_id, body)?;
     let cores_result = spellitem.map_or(Ok(()), |body| {
         write_saved_body(&cores_path, version_id, body)
@@ -264,6 +276,10 @@ fn save(
 
     let runes_result = runes.map_or(Ok(()), |body| {
         write_saved_body(&runes_path, version_id, body)
+    });
+
+    let versus_result = versus.map_or(Ok(()), |body| {
+        write_saved_body(&versus_path, version_id, body)
     });
 
     let mut entries: Vec<_> = fs::read_dir(dir)?
@@ -286,12 +302,13 @@ fn save(
         for (_, path) in entries.into_iter().take(excess) {
             if remove_if_present(&path.with_extension("cores")).is_ok()
                 && remove_if_present(&path.with_extension("runes")).is_ok()
+                && remove_if_present(&path.with_extension("versus")).is_ok()
             {
                 let _ = fs::remove_file(path);
             }
         }
     }
-    cores_result.and(runes_result)
+    cores_result.and(runes_result).and(versus_result)
 }
 
 fn remove_if_present(path: &Path) -> io::Result<()> {
@@ -355,6 +372,42 @@ fn apply_spellitem(build: &mut RiftBuild, body: &str, query: CounterQuery) -> bo
         build.boots = ids;
     }
     applied
+}
+
+/// Replaces the 5-entry matchup lists with the full versus table: the six
+/// lowest win rates are counters, the six highest are easy matchups.
+fn apply_versus(build: &mut RiftBuild, body: &str) -> bool {
+    let Ok(response) = serde_json::from_str::<Value>(body) else {
+        return false;
+    };
+    let data = &response["data"];
+    let ids = as_list(data.get("counterChampionIdList"));
+    let rates = as_list(data.get("counterWinrateList"));
+    let counts = as_list(data.get("counterCountList"));
+    if ids.is_empty() || ids.len() != rates.len() || ids.len() != counts.len() {
+        return false;
+    }
+    let mut rows = Vec::with_capacity(ids.len());
+    for ((id, rate_value), count) in ids.iter().zip(rates).zip(counts) {
+        let (Some(champion_id), Some(win_rate)) = (asset_id(Some(id)), rate(Some(rate_value)))
+        else {
+            return false;
+        };
+        rows.push(Opponent {
+            champion_id,
+            win_rate,
+            games: integer(Some(count)),
+        });
+    }
+    rows.sort_by(|a, b| a.win_rate.total_cmp(&b.win_rate));
+    let weak_len = rows.len().div_ceil(2).min(6);
+    let strong_len = (rows.len() - weak_len).min(6);
+    let mut strong = rows.split_off(rows.len() - strong_len);
+    strong.reverse();
+    rows.truncate(weak_len);
+    build.weak = rows;
+    build.strong = strong;
+    true
 }
 
 fn rune_stat(row: &Value) -> Option<RuneStat> {
@@ -893,6 +946,53 @@ mod tests {
 
     const RUNES: &str = include_str!("fixtures/lolps_runestatperk_39_top.json");
 
+    fn versus_body(count: usize) -> String {
+        let ids: Vec<_> = (1..=count).map(|i| (i + 10).to_string()).collect();
+        let rates: Vec<_> = (0..count).map(|i| format!("{}.5", 40 + i)).collect();
+        let games: Vec<_> = (0..count).map(|_| "100".to_string()).collect();
+        format!(
+            r#"{{"data":{{"counterChampionIdList":[{}],"counterWinrateList":[{}],"counterCountList":[{}]}}}}"#,
+            ids.join(","),
+            rates.join(","),
+            games.join(",")
+        )
+    }
+
+    #[test]
+    fn versus_fills_six_weak_and_six_strong() {
+        let mut build = parse(BODY, query()).unwrap();
+        assert!(apply_versus(&mut build, &versus_body(20)));
+        let weak: Vec<_> = build.weak.iter().map(|o| o.champion_id).collect();
+        let strong: Vec<_> = build.strong.iter().map(|o| o.champion_id).collect();
+        assert_eq!(weak, [11, 12, 13, 14, 15, 16]);
+        assert_eq!(strong, [30, 29, 28, 27, 26, 25]);
+    }
+
+    #[test]
+    fn versus_with_few_opponents_does_not_overlap() {
+        let mut build = parse(BODY, query()).unwrap();
+        assert!(apply_versus(&mut build, &versus_body(8)));
+        assert_eq!(build.weak.len(), 4);
+        assert_eq!(build.strong.len(), 4);
+        for w in &build.weak {
+            assert!(build.strong.iter().all(|s| s.champion_id != w.champion_id));
+        }
+        assert!(apply_versus(&mut build, &versus_body(1)));
+        assert_eq!((build.weak.len(), build.strong.len()), (1, 0));
+    }
+
+    #[test]
+    fn invalid_versus_keeps_existing_matchups() {
+        let mut build = parse(BODY, query()).unwrap();
+        let before: Vec<_> = build.weak.iter().map(|o| o.champion_id).collect();
+        let mismatch = r#"{"data":{"counterChampionIdList":[1,2],"counterWinrateList":[40.0],"counterCountList":[1,2]}}"#;
+        for invalid in ["garbage", "{}", mismatch] {
+            assert!(!apply_versus(&mut build, invalid));
+        }
+        let after: Vec<_> = build.weak.iter().map(|o| o.champion_id).collect();
+        assert_eq!(before, after);
+    }
+
     #[test]
     fn parses_ranked_rune_pages_shards_and_slot_stats() {
         let q = CounterQuery {
@@ -977,7 +1077,7 @@ mod tests {
             ..latest
         };
         let path = saved_path(&dir, q.champion_id, q.lane_id, latest);
-        save(&path, q.version_id, BODY, None, None).unwrap();
+        save(&path, q.version_id, BODY, None, None, None).unwrap();
 
         let bytes = fs::read(&path).unwrap();
         assert_eq!(&bytes[4..], BODY.as_bytes());
@@ -995,7 +1095,7 @@ mod tests {
                 .is_none()
         );
 
-        save(&path, q.version_id, "corrupt response", None, None).unwrap();
+        save(&path, q.version_id, "corrupt response", None, None, None).unwrap();
         assert!(load(latest).await.is_none());
         fs::remove_file(path).unwrap();
         fs::remove_dir(dir).unwrap();
@@ -1087,7 +1187,7 @@ mod tests {
         }
         let runes = runes.to_string();
         let runes_path = path.with_extension("runes");
-        save(&path, q.version_id, BODY, Some(&matching), Some(&runes)).unwrap();
+        save(&path, q.version_id, BODY, Some(&matching), Some(&runes), None).unwrap();
         assert_eq!(
             read_saved_body(&runes_path),
             Some((q.version_id, runes.clone()))
@@ -1154,7 +1254,7 @@ mod tests {
             );
         }
 
-        save(&path, q.version_id, BODY, None, None).unwrap();
+        save(&path, q.version_id, BODY, None, None, None).unwrap();
         assert!(!cores_path.exists());
         assert!(!runes_path.exists());
         assert_eq!(
@@ -1169,7 +1269,7 @@ mod tests {
     fn pruning_removes_the_oldest_build_and_its_cores() {
         let dir = temp_cache_dir();
         let oldest = dir.join("oldest.build");
-        save(&oldest, 160, BODY, Some(SPELLITEM), Some(RUNES)).unwrap();
+        save(&oldest, 160, BODY, Some(SPELLITEM), Some(RUNES), None).unwrap();
         fs::File::options()
             .write(true)
             .open(&oldest)
@@ -1180,7 +1280,7 @@ mod tests {
             write_saved_body(&dir.join(format!("{index}.build")), 160, "").unwrap();
         }
         let newest = dir.join("newest.build");
-        save(&newest, 160, BODY, Some(SPELLITEM), Some(RUNES)).unwrap();
+        save(&newest, 160, BODY, Some(SPELLITEM), Some(RUNES), None).unwrap();
         assert!(!oldest.exists());
         assert!(!oldest.with_extension("cores").exists());
         assert!(!oldest.with_extension("runes").exists());

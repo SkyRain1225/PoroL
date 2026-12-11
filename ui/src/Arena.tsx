@@ -32,18 +32,42 @@ export function winRateClassName(rate: number | null) {
   return rate === null ? 'rate' : rate >= 0.5 ? 'rate is-good' : 'rate is-bad';
 }
 
-export function TierSortHeader({ label, className, direction, onSort }: {
+export function TierSortHeader({ label, className, colSpan, direction, onSort }: {
   label: string;
   className: string;
+  colSpan?: number;
   direction?: SortDirection;
   onSort: () => void;
 }) {
   return (
-    <th scope="col" className={className} aria-sort={direction}>
+    <th scope="col" className={className} colSpan={colSpan} aria-sort={direction}>
       <button type="button" className="tier-sort-button" onClick={onSort}>
         {label}
       </button>
     </th>
+  );
+}
+
+/** 순위 칸과 그 오른쪽의 이전 패치 대비 변동 칸. 그대로면 회색 -, 값이 없으면 비운다. */
+export function RankCell({ rank, change }: { rank: number | string; change: number | null | undefined }) {
+  return (
+    <>
+      <td className="wide-column rank">{rank}</td>
+      <td className="wide-column rank-change-column">
+        {!!change && (
+          <span className="rank-change" data-direction={change > 0 ? 'up' : 'down'}>
+            <span aria-hidden="true">{Math.abs(change)}</span>
+            <span className="build-sr-only">{`${Math.abs(change)}계단 ${change > 0 ? '상승' : '하락'}`}</span>
+          </span>
+        )}
+        {change === 0 && (
+          <span className="rank-change" data-direction="same">
+            <span aria-hidden="true">-</span>
+            <span className="build-sr-only">변동 없음</span>
+          </span>
+        )}
+      </td>
+    </>
   );
 }
 
@@ -631,7 +655,7 @@ export function Arena({ api, mode, query, list, panelRef, onOpen, filters, modeT
     });
   }
   function header(key: Column, label: string, className = 'rate') {
-    return <TierSortHeader key={key} label={label} className={className}
+    return <TierSortHeader key={key} label={label} className={className} colSpan={key === 'rank' ? 2 : undefined}
       direction={sort.key === key ? sort.direction : undefined} onSort={() => changeSort(key)} />;
   }
   const current = entries?.find(c => c.key === selected) ?? entries?.[0];
@@ -669,7 +693,7 @@ export function Arena({ api, mode, query, list, panelRef, onOpen, filters, modeT
     <section className="tier-panel arena-panel" ref={panelRef} tabIndex={0}
       aria-label={mode === 'arena' ? '아레나 티어표 결과' : '칼바람 티어표 결과'} aria-busy={list.loading} data-read-only={augments || undefined}>
       {showSkeleton && <TierSkeleton augment={augments} columns={augments ? augmentColumns : [
-          'wide-column rank', 'champion-head', ...(mode === 'arena' ? ['rate'] : []), 'rate', 'rate',
+          'wide-column rank', 'wide-column rank-change-column', 'champion-head',...(mode === 'arena' ? ['rate'] : []), 'rate', 'rate',
       ]} />}
       {list.failed && <div className="status"><p role="alert">티어표를 불러오지 못했습니다.</p>
         <button className="retry-button" onClick={list.retry}>다시 시도</button></div>}
@@ -690,7 +714,7 @@ export function Arena({ api, mode, query, list, panelRef, onOpen, filters, modeT
                 const button = event.currentTarget.querySelector('button');
                 if (button) onOpen(row, button);
               }}>
-              <td className="wide-column rank">{row.rank ?? '—'}</td>
+              <RankCell rank={row.rank ?? '—'} change={row.rank_change} />
               <th scope="row" className="champion">
                 <button className="champion-info" data-champion-id={row.id} type="button">
                   <span className="portrait-wrap">

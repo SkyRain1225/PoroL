@@ -280,6 +280,10 @@ impl LolpsCounters {
         self.champion_stats_request(query, "runestatperk")
     }
 
+    pub(crate) fn versus_request(&self, query: CounterQuery) -> RequestBuilder {
+        self.champion_stats_request(query, "versus")
+    }
+
     fn champion_stats_request(&self, query: CounterQuery, table: &str) -> RequestBuilder {
         let champion_id = query.champion_id.0;
         self.client

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PatchChange, TierApi } from './api/tierApi';
+import errorEmote from './assets/patch/error-poro.png';
 
 const labels: Record<string, string> = {
   buff: '버프', nerf: '너프', adjust: '조정', mixed: '복합', removed: '삭제', new: '신규',
@@ -98,12 +99,36 @@ export function PatchHistoryDrawer({ api, championId, name, onClose }: Props) {
           <button type="button" aria-label="닫기" onClick={() => setClosing(true)}>✕</button>
         </header>
         <div className="patch-drawer-body">
-          {!current && <p className="patch-drawer-status" role="status">불러오는 중입니다…</p>}
+          {!current && (
+            <div className="patch-skeleton" role="status" aria-label="불러오는 중">
+              {[2, 1, 2].map((rows, group) => (
+                <div className="patch-skeleton-group" aria-hidden="true" key={group}>
+                  <div className="patch-skeleton-head"><i /><i /></div>
+                  {Array.from({ length: rows }, (_, row) => (
+                    <div className="patch-skeleton-card" key={row}>
+                      <i />
+                      <div><i /><i /><i /></div>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
           {current && !current.changes && (
-            <div className="patch-drawer-status">
-              <p role="alert">패치 히스토리를 불러오지 못했습니다.</p>
+            <div className="patch-error">
+              <img src={errorEmote} alt="" width={120} height={120} decoding="async"
+                onError={({ currentTarget }) => { currentTarget.hidden = true; }} />
+              <strong role="alert">패치 히스토리를 불러오지 못했어요</strong>
+              <p>인터넷 연결을 확인하고 다시 시도해 주세요.</p>
               <button className="retry-button" type="button"
-                onClick={() => setAttempt((value) => value + 1)}>다시 시도</button>
+                onClick={() => setAttempt((value) => value + 1)}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
+                  strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                  <path d="M21 3v6h-6" />
+                </svg>
+                다시 시도
+              </button>
             </div>
           )}
           {current?.changes?.length === 0 && <p className="patch-drawer-status">패치 히스토리가 없습니다.</p>}
@@ -121,6 +146,7 @@ export function PatchHistoryDrawer({ api, championId, name, onClose }: Props) {
                   })}
                 </span>
               </h3>
+              <div className="patch-changes">
               {changes.map((change, index) => {
                 const lines = change.content.split('\n');
                 const title = lines.length > 1 ? lines.shift() : undefined;
@@ -164,6 +190,7 @@ export function PatchHistoryDrawer({ api, championId, name, onClose }: Props) {
                   </article>
                 );
               })}
+              </div>
             </section>
           ))}
         </div>

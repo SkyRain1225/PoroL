@@ -524,7 +524,7 @@ function MatchupGrid({ kind, rows, data, championTiers, controls, loading }: {
   const isSynergy = kind === 'synergy';
   const sortValue = (row: MatchupRow) => isSynergy ? (row.synergy ?? -1) : row.winRate;
   const direction = kind === 'weak' ? 1 : -1;
-  const limit = isSynergy ? 6 : 5;
+  const limit = 6;
   const shown = [...rows].sort((a, b) => direction * (sortValue(a) - sortValue(b))).slice(0, limit);
   const showSkeleton = loading && shown.length === 0;
 

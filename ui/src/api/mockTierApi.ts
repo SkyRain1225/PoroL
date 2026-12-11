@@ -233,8 +233,8 @@ function simulateBuild(lane: RankedLane, alternate: boolean) {
 }
 
 const modeChampions = [
-  { id: 86, key: 'garen', name: '가렌', tier: 1, rank: 1, win_rate: 0.54, pick_rate: 0.12, image_url: '' },
-  { id: 103, key: 'ahri', name: '아리', tier: 2, rank: 2, win_rate: 0.52, pick_rate: 0.10, image_url: '' },
+  { id: 86, key: 'garen', name: '가렌', tier: 1, rank: 1, rank_change: 3, win_rate: 0.54, pick_rate: 0.12, image_url: '' },
+  { id: 103, key: 'ahri', name: '아리', tier: 2, rank: 2, rank_change: -1, win_rate: 0.52, pick_rate: 0.10, image_url: '' },
 ];
 const arenaChampions = modeChampions.map(champion => ({
   ...champion, avg_place: champion.key === 'garen' ? 3.42 : 3.68,
@@ -350,6 +350,7 @@ export const mockTierApi: TierApi = {
     const rows = lane === 'aram' ? [] : rowsByLane[lane];
     return rows.map(([championId, name, tier, winRate, pickRate, banRate], index) => ({
       rank: index + 1,
+      rankChange: [3, -2, 0, null][index % 4],
       championId,
       name,
       winRate,

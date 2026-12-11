@@ -217,6 +217,9 @@ struct TierRow {
     win_rate: String,
     op_tier: u8,
     ranking: u32,
+    /// Previous patch rank minus current rank (positive means the champion moved up).
+    #[serde(default)]
+    ranking_variation: Option<i32>,
     #[serde(default)]
     is_honey: bool,
     #[serde(default)]
@@ -243,6 +246,7 @@ pub fn parse_tier_list(body: &str) -> Result<Vec<TierEntry>> {
                 ban_rate: parse_rate(&row.ban_rate, "banRate")?,
                 tier: row.op_tier.to_string(),
                 rank: row.ranking,
+                rank_change: row.ranking_variation,
                 is_honey: row.is_honey,
                 is_op: row.is_op,
             })

@@ -14,7 +14,7 @@ export function TierSkeleton({ columns, augment = false }: { columns: readonly s
   return <table className={`tier-results-table skeleton-table${augment ? ' augment-tier-table' : ''}`} aria-hidden="true">
     <thead><tr>
       {columns.map((column, index) => <th key={index} className={column}>
-        <Skeleton width={column === 'wide-column rank' ? '0.75rem' : '3rem'} />
+        <Skeleton width={column.startsWith('wide-column rank ') || column === 'wide-column rank' ? '0.75rem' : '3rem'} />
       </th>)}
     </tr></thead>
     <tbody>

@@ -301,6 +301,22 @@ struct Stats {
     ban_rate: Option<f64>,
     first_place: Option<u32>,
     total_place: Option<u32>,
+    tier_data: Option<TierData>,
+}
+
+#[derive(Deserialize)]
+struct TierData {
+    rank: Option<u32>,
+    rank_prev_patch: Option<u32>,
+}
+
+impl TierData {
+    /// Previous patch rank minus current rank; `None` for champions without both ranks.
+    fn rank_change(&self) -> Option<i32> {
+        let rank = self.rank.filter(|rank| *rank > 0)?;
+        let previous = self.rank_prev_patch.filter(|rank| *rank > 0)?;
+        i32::try_from(i64::from(previous) - i64::from(rank)).ok()
+    }
 }
 
 fn rate(value: f64) -> Result<f64> {
@@ -343,6 +359,7 @@ fn champion(mode: &str, id: u32, stats: &Stats, champs: &Catalog) -> Result<Mode
         image_url: meta.image_url.clone(),
         tier: stats.tier,
         rank: stats.rank,
+        rank_change: stats.tier_data.as_ref().and_then(TierData::rank_change),
         avg_place,
         win_rate,
         pick_rate: stats.pick_rate.map(rate).transpose()?,
@@ -1210,6 +1227,14 @@ mod tests {
             assert!(list.windows(2).all(|w| w[0].rank <= w[1].rank));
             assert!(list.iter().all(|c| safe_image(&c.image_url)));
             assert_eq!(list[0].avg_place, first_avg_place);
+            // Previous patch rank minus current rank, not the previous data refresh (`rank_prev`).
+            let change = list.iter().find(|c| c.id == 86).unwrap().rank_change;
+            if raw == include_str!("fixtures/arena-list.json") {
+                assert_eq!(change, Some(12));
+            }
+            if raw == include_str!("fixtures/aram-list.json") {
+                assert_eq!(change, Some(-11));
+            }
             if mode == "aram" {
                 assert!(list.iter().all(|c| c.avg_place.is_none()));
             }

@@ -43,7 +43,7 @@ const MayhemAugmentRow = memo(function MayhemAugmentRow({ row, rank, tierStart, 
 }) {
   return (
     <tr data-tier={row.tier} className={tierStart ? 'tier-start' : undefined}>
-      <td className="wide-column rank">{rank}</td>
+      <td className="wide-column rank rank-solo">{rank}</td>
       <th scope="row" className="champion">
         <MayhemAugment augment={row} rank={rank} badge={<AugmentTierBadge tier={row.tier} overlay />} />
       </th>
@@ -167,7 +167,7 @@ export function Mayhem({ api, modeTabs, panelRef, onOpen, onAugmentsChange }: {
         aria-label={'아수라장 ' + label + ' 티어표 결과'} aria-busy={loading || undefined}
         tabIndex={rows.length ? 0 : undefined}>
         {loading && !data && <TierSkeleton augment={!isChampion} columns={[
-          'wide-column rank', 'champion-head', ...(isChampion ? [] : ['rate mayhem-matches']),
+          'wide-column rank rank-solo', 'champion-head', ...(isChampion ? [] : ['rate mayhem-matches']),
         ]} />}
         {failed && <div className="status">
           <p role="alert">티어표를 불러오지 못했습니다.</p>
@@ -178,7 +178,7 @@ export function Mayhem({ api, modeTabs, panelRef, onOpen, onAugmentsChange }: {
             aria-label={'아수라장 ' + label + ' 티어표'}>
             <thead>
               <tr>
-                <TierSortHeader label="#" className="wide-column rank" direction={direction} onSort={changeRankSort} />
+                <TierSortHeader label="#" className="wide-column rank rank-solo" direction={direction} onSort={changeRankSort} />
                 <TierSortHeader label={label} className="champion-head" onSort={changeRankSort} />
                 {!isChampion && <th scope="col" className="rate mayhem-matches">잘 맞는 챔피언</th>}
               </tr>
@@ -196,7 +196,7 @@ export function Mayhem({ api, modeTabs, panelRef, onOpen, onAugmentsChange }: {
                       const button = event.currentTarget.querySelector('button');
                       if (button) onOpen({ ...row, patch: data.patch }, button);
                     }}>
-                    <td className="wide-column rank">{rank}</td>
+                    <td className="wide-column rank rank-solo">{rank}</td>
                     <th scope="row" className="champion">
                       <button type="button" className="champion-info">
                         <span className="portrait-wrap">

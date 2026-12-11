@@ -57,6 +57,7 @@ pub struct TierEntry {
     pub ban_rate: f64,
     pub tier: String,
     pub rank: u32,
+    pub rank_change: Option<i32>,
     pub is_honey: bool,
     pub is_op: bool,
 }
@@ -259,6 +260,7 @@ mod tests {
                     .version_id
                     .map_or_else(|| "A".into(), |id| id.to_string()),
                 rank: 1,
+                rank_change: None,
                 is_honey: false,
                 is_op: false,
             }])
