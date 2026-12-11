@@ -48,12 +48,19 @@ async fn run(
             Err(_) => return,
         };
         let run_game = async {
-            if let Some(plan) = &game.plan
+            let plan = game
+                .plan
+                .subscribe()
+                .wait_for(Option::is_some)
+                .await
+                .ok()
+                .and_then(|plan| plan.clone());
+            if let Some(plan) = plan
                 && let Ok(scale) = game.client.hud_scale().await
             {
                 let (update, skill) = watch::channel(None);
                 tokio::join!(
-                    poll_skills(&live, &game, plan, enabled.clone(), update),
+                    poll_skills(&live, &game, &plan, enabled.clone(), update),
                     draw(
                         &window,
                         scale,
@@ -69,7 +76,7 @@ async fn run(
         tokio::select! {
             biased;
             changed = games.changed() => {
-                place(&window, None, None).await;
+                place(&window, None).await;
                 if changed.is_err() { return; }
             }
             _ = run_game => {}
@@ -127,7 +134,7 @@ async fn draw(
 ) {
     let mut frames = interval(Duration::from_millis(100));
     frames.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    let mut previous = None;
+    let mut shown = false;
     loop {
         frames.tick().await;
         let target = if *enabled.borrow() && *playing.borrow() {
@@ -135,17 +142,14 @@ async fn draw(
         } else {
             None
         };
-        if target.is_some() || previous.is_some() {
-            previous = place(window, target, previous).await;
+        if target.is_some() || shown {
+            shown = place(window, target).await;
         }
     }
 }
 
-async fn place(
-    window: &WebviewWindow,
-    target: Option<(f64, Skill)>,
-    previous: Option<ButtonRect>,
-) -> Option<ButtonRect> {
+/// Returns whether the overlay is showing.
+async fn place(window: &WebviewWindow, target: Option<(f64, Skill)>) -> bool {
     let ui_window = window.clone();
     let (send, receive) = oneshot::channel();
     window
@@ -153,23 +157,25 @@ async fn place(
             if send.is_closed() {
                 return;
             }
-            let rect = ui_window.hwnd().ok().and_then(|hwnd| {
+            let shown = ui_window.hwnd().is_ok_and(|hwnd| {
                 let hwnd = hwnd.0;
+                // Re-assert topmost every frame: the game can cover the overlay
+                // without moving or hiding it, which only Alt+Tab used to fix.
                 if let Some((scale, skill)) = target
                     && let Some(rect) = foreground_button(scale, skill)
                     && is_click_through(hwnd)
-                    && ((previous == Some(rect) && is_placed(hwnd, rect)) || show_at(hwnd, rect))
+                    && show_at(hwnd, rect)
                 {
-                    return Some(rect);
+                    return true;
                 }
                 // SAFETY: the HWND is from our Tauri window on its owning UI thread.
                 unsafe { ShowWindow(hwnd, SW_HIDE) };
-                None
+                false
             });
-            let _ = send.send(rect);
+            let _ = send.send(shown);
         })
-        .ok()?;
-    receive.await.ok().flatten()
+        .is_ok()
+        && receive.await.unwrap_or(false)
 }
 
 fn foreground_button(scale: f64, skill: Skill) -> Option<ButtonRect> {
@@ -206,18 +212,6 @@ fn is_click_through(hwnd: Hwnd) -> bool {
     style & required == required
 }
 
-fn is_placed(hwnd: Hwnd, button: ButtonRect) -> bool {
-    let expected = window_rect(button);
-    let mut rect = Rect::default();
-    // SAFETY: this only reads the visibility and rectangle of our own window.
-    let visible = unsafe { IsWindowVisible(hwnd) != 0 && GetWindowRect(hwnd, &mut rect) != 0 };
-    visible
-        && rect.left == expected.x
-        && rect.top == expected.y
-        && rect.right - rect.left == expected.width
-        && rect.bottom - rect.top == expected.height
-}
-
 fn show_at(hwnd: Hwnd, button: ButtonRect) -> bool {
     let rect = window_rect(button);
     // SAFETY: this only moves, sizes, and shows our own window, without activation.
@@ -234,19 +228,8 @@ fn show_at(hwnd: Hwnd, button: ButtonRect) -> bool {
     }
 }
 
-#[repr(C)]
-#[derive(Default)]
-struct Rect {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-}
-
 #[link(name = "user32")]
 unsafe extern "system" {
-    fn GetWindowRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
-    fn IsWindowVisible(hwnd: Hwnd) -> i32;
     fn GetWindowLongW(hwnd: Hwnd, index: i32) -> i32;
     fn SetWindowPos(hwnd: Hwnd, after: Hwnd, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
     fn ShowWindow(hwnd: Hwnd, command: i32) -> i32;

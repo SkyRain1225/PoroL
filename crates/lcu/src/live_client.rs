@@ -33,38 +33,25 @@ impl LiveClient {
     }
 
     /// False while the loading screen is still up: the client reports the game
-    /// as in progress before the game itself has started.
+    /// as in progress before the game clock has started. Unlike the start event,
+    /// the clock runs in every mode.
     pub async fn game_started(&self) -> Result<bool> {
         let response = self
             .0
-            .get("https://127.0.0.1:2999/liveclientdata/eventdata")
+            .get("https://127.0.0.1:2999/liveclientdata/gamestats")
             .send()
             .await
             .map_err(|_| LcuError::SessionUnavailable)?;
-        decode::<EventData>(response)
+        decode::<GameStats>(response)
             .await
-            .map(|data| data.has_game_start())
+            .map(|stats| stats.game_time > 0.0)
     }
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct EventData {
-    events: Vec<Event>,
-}
-
-impl EventData {
-    fn has_game_start(&self) -> bool {
-        self.events
-            .iter()
-            .any(|event| event.event_name == "GameStart")
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct Event {
-    event_name: String,
+#[serde(rename_all = "camelCase")]
+struct GameStats {
+    game_time: f64,
 }
 
 #[derive(Deserialize)]
@@ -100,16 +87,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn game_starts_only_after_the_start_event() {
-        let started = |json| {
-            serde_json::from_str::<EventData>(json)
-                .unwrap()
-                .has_game_start()
-        };
-        assert!(!started(r#"{"Events":[]}"#));
-        assert!(started(
-            r#"{"Events":[{"EventID":0,"EventName":"GameStart","EventTime":0.02}]}"#
-        ));
+    fn game_starts_only_once_the_clock_runs() {
+        let started = |json| serde_json::from_str::<GameStats>(json).unwrap().game_time > 0.0;
+        assert!(!started(r#"{"gameMode":"ARAM","gameTime":0.0}"#));
+        assert!(started(r#"{"gameMode":"ARAM","gameTime":3.5}"#));
     }
 
     #[test]

@@ -177,9 +177,19 @@ pub struct Reader {
 }
 
 impl Reader {
+    /// No cards are being tracked, so only the cheap button check is needed.
+    pub fn is_idle(&self) -> bool {
+        self.last_boxes.is_empty()
+    }
+
+    /// Forget every card and badge, e.g. when the selection button is gone.
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
     pub fn interval_ms(&self) -> u64 {
         if self.last_boxes.is_empty() {
-            200
+            1000
         } else if self
             .slots
             .iter()
@@ -187,7 +197,7 @@ impl Reader {
         {
             60
         } else {
-            250
+            100
         }
     }
 
@@ -279,6 +289,21 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn button_needs_mostly_teal_pixels() {
+        let teal = image::RgbImage::from_pixel(44, 12, image::Rgb([9, 81, 99]));
+        assert!(layout::button_visible(&teal));
+        let dark = image::RgbImage::from_pixel(44, 12, image::Rgb([20, 24, 30]));
+        assert!(!layout::button_visible(&dark));
+        let mut mixed = teal.clone();
+        for x in 0..44 {
+            for y in 0..8 {
+                mixed.put_pixel(x, y, image::Rgb([90, 90, 90]));
+            }
+        }
+        assert!(!layout::button_visible(&mixed));
+    }
 
     const A: &str = "전술적 대비";
     const B: &str = "마도사의 주스 상자";
@@ -372,7 +397,7 @@ mod tests {
             assert_eq!(tiers(reader.observe(&[], &matcher)), [1, 1, 1]);
         }
         assert!(reader.observe(&[], &matcher).is_empty());
-        assert_eq!(reader.interval_ms(), 200);
+        assert_eq!(reader.interval_ms(), 1000);
     }
 
     #[test]
@@ -404,6 +429,6 @@ mod tests {
         let badges = reader.observe(&cards, &matcher);
         assert_eq!(badges[0].rect, cards[0].0);
         assert_eq!(tiers(badges), [4, 1, 4]);
-        assert_eq!(reader.interval_ms(), 250);
+        assert_eq!(reader.interval_ms(), 100);
     }
 }

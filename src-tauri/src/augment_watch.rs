@@ -120,11 +120,38 @@ mod worker {
         let mut layouts = None;
         let mut reader = Reader::default();
         let mut visible = false;
+        let mut button_misses = 0u32;
         loop {
             let matcher = matcher.clone();
             let result = tokio::task::spawn_blocking(move || {
                 let mut window = GameWindow::foreground();
-                let cards = window.and_then(|game| game.samples(&mut layouts));
+                // The bottom button shows only while cards are open. While idle
+                // read just that button and never the cards.
+                let mut skip = false;
+                let mut button_on = false;
+                if let Some(game) = window {
+                    match game.card_button(&mut layouts) {
+                        Some(true) => {
+                            button_misses = 0;
+                            button_on = true;
+                        }
+                        Some(false) => {
+                            button_misses += 1;
+                            if reader.is_idle() {
+                                skip = true;
+                            } else if button_misses >= 3 {
+                                reader.clear();
+                                skip = true;
+                            }
+                        }
+                        None => {}
+                    }
+                }
+                let cards = if skip {
+                    window.map(|_| Vec::new())
+                } else {
+                    window.and_then(|game| game.samples(&mut layouts))
+                };
                 let badges = if let Some(cards) = cards {
                     reader.observe_cards(&cards, &matcher)
                 } else {
@@ -134,17 +161,23 @@ mod worker {
                     window = None;
                     Vec::new()
                 };
-                (reader, layouts, window, badges)
+                (reader, layouts, window, badges, button_misses, button_on)
             })
             .await;
-            let Ok((updated, updated_layouts, window, badges)) = result else {
+            let Ok((updated, updated_layouts, window, badges, misses, button_on)) = result else {
                 return;
             };
+            button_misses = misses;
             reader = updated;
             layouts = updated_layouts;
             // Checking focus is cheap, so look for the return more often.
             let wait = if window.is_some() {
-                reader.interval_ms()
+                // Idle checks the button once a second; once it shows, read fast.
+                if button_on {
+                    reader.interval_ms().min(100)
+                } else {
+                    reader.interval_ms()
+                }
             } else {
                 200
             };

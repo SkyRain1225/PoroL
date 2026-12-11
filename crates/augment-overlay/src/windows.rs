@@ -65,6 +65,21 @@ impl GameWindow {
         )
     }
 
+    /// Cheap check for the button that shows while augment cards are open.
+    /// `None` means the capture failed, so callers should fall back to cards.
+    pub fn card_button(self, cache: &mut Option<CardLayouts>) -> Option<bool> {
+        let viewport = (self.width, self.height);
+        if cache
+            .as_ref()
+            .is_none_or(|layouts| layouts.viewport != viewport)
+        {
+            *cache = Some(CardLayouts::new(self.width, self.height));
+        }
+        let area = cache.as_ref()?.button;
+        let image = Desktop::open()?.read(self, area, crate::layout::BUTTON_SIZE)?;
+        Some(crate::layout::button_visible(&image))
+    }
+
     pub fn samples(self, cache: &mut Option<CardLayouts>) -> Option<Vec<CardSample>> {
         let viewport = (self.width, self.height);
         if cache

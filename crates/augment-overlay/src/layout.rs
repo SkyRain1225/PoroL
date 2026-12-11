@@ -35,6 +35,26 @@ pub struct CardLayouts {
     three: Option<[Rect; 3]>,
     four: Option<[Rect; 4]>,
     pub(crate) band: Rect,
+    /// Interior of the bottom-centre button that shows while cards are open.
+    pub(crate) button: Rect,
+}
+
+pub(crate) const BUTTON_SIZE: (u32, u32) = (44, 12);
+
+/// True when most of the sampled button interior is its teal gradient.
+pub(crate) fn button_visible(image: &image::RgbImage) -> bool {
+    let total = image.width() * image.height();
+    if total == 0 {
+        return false;
+    }
+    let teal = image
+        .pixels()
+        .filter(|p| {
+            let [r, g, b] = p.0.map(i32::from);
+            r < 40 && (50..=135).contains(&g) && (65..=150).contains(&b) && g - r > 40 && b - r > 50
+        })
+        .count() as u32;
+    teal * 2 >= total
 }
 
 impl CardLayouts {
@@ -58,6 +78,12 @@ impl CardLayouts {
                 y: pixels(258.),
                 w,
                 h: pixels(68.),
+            },
+            button: Rect {
+                x: (f64::from(width) / 2. - 110. * scale).round() as u32,
+                y: pixels(1112.),
+                w: pixels(220.),
+                h: pixels(60.),
             },
         }
     }

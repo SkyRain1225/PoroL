@@ -19,13 +19,15 @@ pub struct Bitmap {
 }
 
 /// Window origin relative to the game window, and the scale for [`render`].
-/// The tip sits inside the card panel, 305/416 of the way down, like the
-/// mockup's 250x416 cards.
+/// The tip sits in the empty strip under the description, 337/416 of the way
+/// down the card, like the mockup's 250x416 cards.
 pub fn place(card: Rect) -> (i32, i32, f32) {
-    let scale = card.w.max(1) as f32 / 250.;
+    // Shrunk so the whole badge stays inside the empty strip under the
+    // description, whose lower corners are cut by the card frame.
+    let scale = card.w.max(1) as f32 / 250. * 0.8;
     let width = (WIDTH * scale).round() as i32;
-    let x = card.x as i32 + card.w as i32 / 2 - width / 2;
-    let tip = card.y as f32 + card.h as f32 * 305. / 416.;
+    let x = card.x as i32 + card.w as i32 / 2 - width / 2 + (card.w as f32 * 0.02).round() as i32; // content is left-heavy
+    let tip = card.y as f32 + card.h as f32 * 337. / 416.;
     let y = (tip - ABOVE * scale).round() as i32;
     (x, y, scale)
 }
@@ -218,11 +220,22 @@ pub fn render(grade: &Grade, name: &str, scale: f32) -> Bitmap {
     let (line_color, line_alpha) = if grade.best { (0x00B0FF, 1.) } else { (0xFFFFFF, 85. / 255.) };
     for px in x0.floor() as i32..x1.ceil() as i32 {
         let u = ((px as f32 + 0.5 - x0) / (x1 - x0)).clamp(0., 1.);
-        let ramp = if grade.best {
-            (u / 0.25).min((1. - u) / 0.25).min(1.)
-        } else {
-            1. - (2. * u - 1.).abs()
-        };
+        if grade.best {
+            // Soft light: smooth horizontal falloff, thin bright core, and a
+            // gaussian halo spreading above and below it.
+            let h = (std::f32::consts::PI * u).sin().powf(0.8);
+            let reach = (4. * s).ceil() as i32;
+            for dy in -reach..=reach {
+                let d = dy as f32 / (2.2 * s);
+                let halo = (-d * d).exp() * 0.55;
+                let core = if dy == 0 { 0.9 } else { 0. };
+                let a = (halo + core).min(1.) * h;
+                let color = if dy == 0 { 0x8FDCFF } else { 0x00B0FF };
+                canvas.put(px, line_y + dy, rgb(color), a);
+            }
+            continue;
+        }
+        let ramp = 1. - (2. * u - 1.).abs();
         for dy in 0..thickness {
             canvas.put(px, line_y + dy, rgb(line_color), ramp * line_alpha);
         }
@@ -301,28 +314,32 @@ pub fn render(grade: &Grade, name: &str, scale: f32) -> Bitmap {
     let line = baseline(regular, comment_px, text_top + 20. * s, 18. * s);
     canvas.text(regular, comment_px, left, line, &comment, 0xC9D1E0, false);
 
-    // 추천 chip centered on the top edge: 17 tall, 8 padding, radius 4.
+    // 추천 chip centered on the top edge: a pill with a thin blue rim over a dark
+    // fill, so it reads as part of the glowing line instead of a pasted label.
     if grade.best {
-        let px = 11. * s;
+        let px = 10.5 * s;
         let label = "추천";
         let label_width = Canvas::advance(bold, px, label, false);
-        let (w, h, r) = (label_width + 16. * s, 17. * s, 4. * s);
+        let (w, h) = (label_width + 16. * s, 15. * s);
         let x = ((width as f32 - w) / 2.).round();
-        let y = (top - 9. * s).round().max(0.);
-        let mut shape = canvas.shape();
-        let (l, t, rr, b) = (x, y, x + w, y + h);
-        let p = |x, y| point(x, y);
-        shape.draw_line(p(l + r, t), p(rr - r, t));
-        shape.draw_quad(p(rr - r, t), p(rr, t), p(rr, t + r));
-        shape.draw_line(p(rr, t + r), p(rr, b - r));
-        shape.draw_quad(p(rr, b - r), p(rr, b), p(rr - r, b));
-        shape.draw_line(p(rr - r, b), p(l + r, b));
-        shape.draw_quad(p(l + r, b), p(l, b), p(l, b - r));
-        shape.draw_line(p(l, b - r), p(l, t + r));
-        shape.draw_quad(p(l, t + r), p(l, t), p(l + r, t));
-        canvas.fill(shape, rgb(0x00B0FF));
+        let y = (top - 7.5 * s).round().max(0.);
+        let pill = |canvas: &mut Canvas, l: f32, t: f32, rr: f32, b: f32, color: u32| {
+            let r = (b - t) / 2.;
+            let p = |x, y| point(x, y);
+            let mut shape = canvas.shape();
+            shape.draw_line(p(l + r, t), p(rr - r, t));
+            shape.draw_quad(p(rr - r, t), p(rr, t), p(rr, t + r));
+            shape.draw_quad(p(rr, t + r), p(rr, b), p(rr - r, b));
+            shape.draw_line(p(rr - r, b), p(l + r, b));
+            shape.draw_quad(p(l + r, b), p(l, b), p(l, t + r));
+            shape.draw_quad(p(l, t + r), p(l, t), p(l + r, t));
+            canvas.fill(shape, rgb(color));
+        };
+        pill(&mut canvas, x, y, x + w, y + h, 0x2FB8FF);
+        let m = s.max(1.);
+        pill(&mut canvas, x + m, y + m, x + w - m, y + h - m, 0x0B1A2A);
         let line = baseline(bold, px, y, h);
-        canvas.text(bold, px, x + 8. * s, line, label, 0x0F141F, false);
+        canvas.text(bold, px, x + 8. * s, line, label, 0xBFEAFF, false);
     }
 
     let mut bgra = Vec::with_capacity(width * height * 4);
@@ -402,7 +419,7 @@ mod tests {
             w: 250,
             h: 416,
         });
-        assert_eq!((x, y, scale), (591 + 125 - 98, 452 - 9, 1.));
+        assert_eq!((x, y, scale), (591 + 125 - 78 + 5, 477, 0.8));
     }
 
     /// Writes `.codex-runs/mockup-augment-badge/render-rust.png` to compare

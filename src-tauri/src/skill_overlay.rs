@@ -36,6 +36,16 @@ struct Plan {
 }
 
 impl Plan {
+    fn new(champion_id: u32, order: &[String]) -> Option<Self> {
+        // Keep the contiguous prefix from the UI. Some sources stop at 15 or contain empty slots.
+        let order: Vec<_> = order
+            .iter()
+            .take(18)
+            .map_while(|entry| Skill::parse(entry))
+            .collect();
+        (!order.is_empty()).then_some(Self { champion_id, order })
+    }
+
     fn next_skill(&self, level: u8, ranks: [u8; 4]) -> Option<Skill> {
         if !(1..=18).contains(&level) {
             return None;
@@ -136,7 +146,8 @@ struct PickOrder {
 }
 
 pub(crate) struct Game {
-    plan: Option<Plan>,
+    /// Empty until known: an app that missed champ select fills it during the game.
+    plan: watch::Sender<Option<Arc<Plan>>>,
     pub(crate) pick: Option<ChampSelectPick>,
     pub(crate) client: Arc<LcuClient>,
     pub(crate) in_progress: watch::Sender<bool>,
@@ -192,13 +203,31 @@ impl Overlay {
         {
             return;
         }
-        // Keep the contiguous prefix from the UI. Some sources stop at 15 or contain empty slots.
-        let order: Vec<_> = order
-            .iter()
-            .take(18)
-            .map_while(|entry| Skill::parse(entry))
-            .collect();
-        selection.plan = (!order.is_empty()).then_some(Plan { champion_id, order });
+        selection.plan = Plan::new(champion_id, &order);
+    }
+
+    /// Fills a running game that has no skill order yet, never replacing one from champ select.
+    /// Returns false while there is no game, so the caller can try again.
+    fn set_in_game_order(&self, champion_id: u32, mode: lcu::GameKind, order: Vec<String>) -> bool {
+        let Some(game) = self.game.borrow().clone() else {
+            return false;
+        };
+        if game
+            .pick
+            .is_some_and(|pick| pick.champion_id != champion_id || pick.mode != mode)
+        {
+            return true;
+        }
+        if let Some(plan) = Plan::new(champion_id, &order) {
+            game.plan.send_if_modified(|current| {
+                let empty = current.is_none();
+                if empty {
+                    *current = Some(Arc::new(plan));
+                }
+                empty
+            });
+        }
+        true
     }
 
     pub fn update_phase(&self, phase: &str, client: &Arc<LcuClient>) {
@@ -214,7 +243,10 @@ impl Overlay {
                     let available = std::mem::take(&mut selection.pick_available);
                     self.game.send_replace(Some(Arc::new(Game {
                         pick: selection.pick.take().filter(|_| available),
-                        plan: selection.plan.take().filter(|_| available),
+                        plan: watch::channel(
+                            selection.plan.take().filter(|_| available).map(Arc::new),
+                        )
+                        .0,
                         client: Arc::clone(client),
                         in_progress: watch::channel(in_progress).0,
                     })));
@@ -260,6 +292,16 @@ pub fn set_skill_overlay_order(
     state: State<'_, Overlay>,
 ) {
     state.set_order(revision, champion_id, mode, order);
+}
+
+#[tauri::command]
+pub fn set_in_game_skill_order(
+    champion_id: u32,
+    mode: lcu::GameKind,
+    order: Vec<String>,
+    state: State<'_, Overlay>,
+) -> bool {
+    state.set_in_game_order(champion_id, mode, order)
 }
 
 #[cfg(test)]
@@ -369,7 +411,7 @@ mod tests {
         let client = Arc::new(LcuClient::new(credentials).unwrap());
         overlay.update_phase("GameStart", &client);
         let game = overlay.game.borrow().clone().unwrap();
-        assert_eq!(game.plan.as_ref().unwrap().order, [Q]);
+        assert_eq!(game.plan.borrow().as_ref().unwrap().order, [Q]);
         assert!(!*game.in_progress.borrow());
         overlay.update_phase("InProgress", &client);
         assert!(*game.in_progress.borrow());
@@ -378,7 +420,7 @@ mod tests {
         overlay.update_phase("EndOfGame", &client);
         overlay.update_phase("InProgress", &client);
         assert!(overlay.game.borrow().as_ref().unwrap().pick.is_none());
-        assert!(overlay.game.borrow().as_ref().unwrap().plan.is_none());
+        assert!(overlay.game.borrow().as_ref().unwrap().plan.borrow().is_none());
 
         overlay.update_phase("ChampSelect", &client);
         let revision = overlay.observe_pick(pick);
@@ -386,7 +428,42 @@ mod tests {
         overlay.invalidate_pick();
         overlay.update_phase("GameStart", &client);
         assert!(overlay.game.borrow().as_ref().unwrap().pick.is_none());
-        assert!(overlay.game.borrow().as_ref().unwrap().plan.is_none());
+        assert!(overlay.game.borrow().as_ref().unwrap().plan.borrow().is_none());
+    }
+
+    #[test]
+    fn fills_a_missing_skill_order_once_during_the_game() {
+        let overlay = Overlay::default();
+        let mode = lcu::GameKind::Rift;
+        let order = |skill: &str| vec![skill.to_string()];
+        assert!(!overlay.set_in_game_order(103, mode, order("Q"))); // no game yet
+
+        let credentials =
+            lcu::parse_command_line("--app-port=1234 --remoting-auth-token=fixture-only").unwrap();
+        let client = Arc::new(LcuClient::new(credentials).unwrap());
+        overlay.update_phase("InProgress", &client);
+        let game = overlay.game.borrow().clone().unwrap();
+        let plans = game.plan.subscribe();
+        assert!(overlay.set_in_game_order(103, mode, Vec::new()));
+        assert!(plans.borrow().is_none());
+        assert!(overlay.set_in_game_order(103, mode, order("W")));
+        assert!(overlay.set_in_game_order(103, mode, order("E")));
+        assert_eq!(plans.borrow().as_ref().unwrap().order, [W]);
+
+        // A known champion rejects an order for anyone else.
+        overlay.update_phase("ChampSelect", &client);
+        overlay.observe_pick(ChampSelectPick {
+            mode,
+            champion_id: 103,
+            lane: None,
+        });
+        overlay.update_phase("InProgress", &client);
+        let game = overlay.game.borrow().clone().unwrap();
+        assert!(overlay.set_in_game_order(43, mode, order("Q")));
+        assert!(overlay.set_in_game_order(103, lcu::GameKind::Aram, order("Q")));
+        assert!(game.plan.borrow().is_none());
+        assert!(overlay.set_in_game_order(103, mode, order("Q")));
+        assert_eq!(game.plan.borrow().as_ref().unwrap().order, [Q]);
     }
 
     #[test]
@@ -404,7 +481,7 @@ mod tests {
         overlay.update_phase("GameStart", &client);
         let game = overlay.game.borrow().clone().unwrap();
         assert_eq!(game.pick, Some(pick));
-        assert!(game.plan.is_none());
+        assert!(game.plan.borrow().is_none());
         overlay.update_phase("InProgress", &client);
         assert!(*game.in_progress.borrow());
         overlay.pause_game();
