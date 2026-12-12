@@ -211,8 +211,27 @@ export interface PatchChange {
   content: string;
 }
 
+export interface PatchNoteChange {
+  entityId?: number | null;
+  title: string;
+  type: string;
+  summary: string;
+  playerNote: string;
+  details: { text: string | null; gameMode: string | null; targetKey: string | null; type: string | null }[];
+}
+
+export interface PatchNotes {
+  patchVersion: string;
+  officialUrl: string;
+  champions: PatchNoteChange[];
+  items: PatchNoteChange[];
+  runesSystems: PatchNoteChange[];
+  arenaAram: PatchNoteChange[];
+}
+
 export interface TierApi {
   patchHistory(championId: number): Promise<PatchChange[]>;
+  latestPatchNotes(): Promise<PatchNotes>;
   teamLobby(): Promise<TeamLobby>;
   modeList(mode: OpggMode, query: ModeQuery): Promise<ModeList>;
   modeBuild(mode: OpggMode, key: string, query: ModeQuery): Promise<ModeBuild>;

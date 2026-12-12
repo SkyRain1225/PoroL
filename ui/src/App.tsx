@@ -18,6 +18,8 @@ import { PickReturnContext, Sidebar, aramIconUrl } from './Sidebar';
 import type { TierMode } from './Sidebar';
 import { Skeleton, TierSkeleton } from './Skeleton';
 import { Home } from './Home';
+import { MatchSearch } from './MatchSearch';
+import type { RiotId } from './api/matchSearchApi';
 import { GoHomeContext, TitleBar } from './TitleBar';
 import { TeamBuilder } from './TeamBuilder';
 import bottomIcon from './assets/lanes/bottom.svg';
@@ -638,7 +640,26 @@ export function App({
   }>({ selection: null, trail: [] });
   const [mayhemSelection, setMayhemSelection] = useState<MayhemChampionRow | null>(null);
   const [augmentList, setAugmentList] = useState(false);
-  const [sidebarPage, setSidebarPage] = useState<'tiers' | 'home' | 'settings' | 'team' | 'live'>('home');
+  const [sidebarPage, setSidebarPage] = useState<'tiers' | 'home' | 'settings' | 'team' | 'live' | 'matchSearch'>('home');
+  const [searchedRiotId, setSearchedRiotId] = useState<RiotId>();
+  // 전적 검색에서 닉네임을 눌러 건너간 경로. 뒤로 가기는 하나씩 되돌아간다.
+  const [searchTrail, setSearchTrail] = useState<RiotId[]>([]);
+  const searchBackRef = useRef<() => void>(() => {});
+  searchBackRef.current = () => {
+    if (searchTrail.length === 0) { openPage('home'); return; }
+    setSearchedRiotId(searchTrail[searchTrail.length - 1]);
+    setSearchTrail(trail => trail.slice(0, -1));
+  };
+  useEffect(() => {
+    if (sidebarPage !== 'matchSearch') return;
+    const onMouse = (event: MouseEvent) => {
+      if (event.button !== 3) return;
+      event.preventDefault();
+      searchBackRef.current();
+    };
+    window.addEventListener('mouseup', onMouse);
+    return () => window.removeEventListener('mouseup', onMouse);
+  }, [sidebarPage]);
   const settingsOpen = sidebarPage === 'settings';
   const teamOpen = sidebarPage === 'team';
   const [installStarted, setInstallStarted] = useState(false);
@@ -1022,7 +1043,7 @@ export function App({
     openPage('team');
   }
 
-  function openPage(page: 'home' | 'team' | 'live') {
+  function openPage(page: 'home' | 'team' | 'live' | 'matchSearch') {
     clearPendingPick();
     returnPosition.current = undefined;
     setBuildSelection(null);
@@ -1207,7 +1228,7 @@ export function App({
     }}>
     <GoHomeContext.Provider value={sidebarPage === 'home' && !detailOpen ? undefined : () => openPage('home')}>
     <span className="build-sr-only" role="status">{champSelecting ? '챔피언 선택 중' : ''}</span>
-    {!detailOpen && <TitleBar crumbs={sidebarPage === 'home' ? ['홈'] : settingsOpen ? ['설정'] : teamOpen ? ['팀 나누기'] : sidebarPage === 'live' ? ['실시간 픽'] : listCrumbs} />}
+    {!detailOpen && <TitleBar onBack={sidebarPage === 'matchSearch' ? () => searchBackRef.current() : undefined} crumbs={sidebarPage === 'matchSearch' ? ['홈', '전적 검색'] : sidebarPage === 'home' ? ['홈'] : settingsOpen ? ['설정'] : teamOpen ? ['팀 나누기'] : sidebarPage === 'live' ? ['실시간 픽'] : listCrumbs} />}
     {shownBench && (
       <BenchStrip bench={shownBench} aramChampions={shownBench.mode === 'aram' ? benchAramList?.entries : undefined}
         mayhemChampions={mayhemList?.entries} gameData={gameData} swapping={benchSwapping}
@@ -1215,7 +1236,7 @@ export function App({
     )}
     <div className="tier-layout" hidden={detailOpen}>
       {!detailOpen && (
-        <Sidebar mode={mode} aramDisabled={false} home={sidebarPage === 'home'} onHome={() => openPage('home')}
+        <Sidebar mode={mode} aramDisabled={false} home={sidebarPage === 'home' || sidebarPage === 'matchSearch'} onHome={() => openPage('home')}
           team={teamOpen} onTeam={openTeam}
           settings={settingsOpen} onSettings={() => { clearPendingPick(); setSidebarPage('settings'); }}
           onModeChange={next => { clearPendingPick(); setSidebarPage('tiers'); setMode(next); }} />
@@ -1354,7 +1375,17 @@ export function App({
           </div>
         </section>}
         <TeamBuilder api={api} active={teamOpen && !detailOpen} />
-        {sidebarPage === 'home' && <Home />}
+        {sidebarPage === 'home' && <Home onSearch={(name, tag) => {
+          setSearchTrail([]);
+          setSearchedRiotId({ name, tag });
+          openPage('matchSearch');
+        }} />}
+        {sidebarPage === 'matchSearch' && searchedRiotId && <MatchSearch riotId={searchedRiotId}
+          api={api} gameData={gameData} onBack={() => openPage('home')}
+          onSearch={(name, tag) => {
+            if (searchedRiotId && (searchedRiotId.name !== name || searchedRiotId.tag !== tag)) setSearchTrail(trail => [...trail, searchedRiotId]);
+            setSearchedRiotId({ name, tag });
+          }} />}
         {sidebarPage === 'live' && <section className="live-page" aria-label="실시간 픽">
           <img src={waitingEmote} alt="" width={120} height={120} decoding="async"
             onError={({ currentTarget }) => { currentTarget.hidden = true; }} />

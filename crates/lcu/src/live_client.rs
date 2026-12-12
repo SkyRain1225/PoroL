@@ -44,7 +44,7 @@ impl LiveClient {
             .map_err(|_| LcuError::SessionUnavailable)?;
         decode::<GameStats>(response)
             .await
-            .map(|stats| stats.game_time > 0.0)
+            .map(|stats| stats.game_time >= 1.0)
     }
 }
 

@@ -567,8 +567,7 @@ fn mayhem_rows(
     }
     // Like the OP.GG app: Mayhem reuses ARAM data minus any spell pair with Exhaust (3).
     let allowed = |row: &&Value| {
-        field != "summoner_spells"
-            || !asset_ids(row).is_ok_and(|ids| ids.iter().any(|id| *id == 3))
+        field != "summoner_spells" || !asset_ids(row).is_ok_and(|ids| ids.iter().any(|id| *id == 3))
     };
     let result: Vec<_> = rows
         .iter()

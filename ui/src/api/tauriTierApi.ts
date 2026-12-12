@@ -1,7 +1,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { ModeBuild, ModeList, RiftBuild, RiftSynergyGroup, ChampionCounters, GameData, PatchVersion, TierApi, TierEntry } from './tierApi';
 import type { ArenaChampionAugment, MayhemAugment, MayhemBuild, MayhemBuildRow, MayhemChampionRow, MayhemList } from './tierApi';
-import type { PatchChange, TeamLobby } from './tierApi';
+import type { PatchChange, PatchNotes, TeamLobby } from './tierApi';
+
+export function openOfficialPatchNotes(url: string) {
+  return invoke<void>('open_official_patch_notes', { url });
+}
 
 type MayhemBuildResponseRow = MayhemBuildRow | MayhemBuildRow['assets'];
 type OptionalMayhemBuildField = 'starterItems' | 'boots' | 'lastItems' | 'skillPriority' | 'skillOrder';
@@ -61,6 +65,9 @@ export const tauriTierApi: TierApi = {
   },
   patchHistory(championId) {
     return invoke<PatchChange[]>('champion_patch_history', { championId });
+  },
+  latestPatchNotes() {
+    return invoke<PatchNotes>('latest_patch_notes');
   },
   counters(championId, { lane, tier, version }) {
     return invoke<ChampionCounters>('champion_counters', { championId, lane, tier, version });

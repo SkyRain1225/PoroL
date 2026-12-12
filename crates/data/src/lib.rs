@@ -5,9 +5,12 @@ pub mod counters;
 pub mod lolps;
 pub mod lolps_build;
 pub mod lolps_mayhem;
+pub mod lolps_suggest;
 pub mod lolps_synergy;
 pub mod opgg;
+pub mod opgg_games;
 pub mod patch_history;
+pub mod patch_notes;
 
 use std::{
     collections::HashMap,

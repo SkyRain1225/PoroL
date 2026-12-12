@@ -1187,7 +1187,15 @@ mod tests {
         }
         let runes = runes.to_string();
         let runes_path = path.with_extension("runes");
-        save(&path, q.version_id, BODY, Some(&matching), Some(&runes), None).unwrap();
+        save(
+            &path,
+            q.version_id,
+            BODY,
+            Some(&matching),
+            Some(&runes),
+            None,
+        )
+        .unwrap();
         assert_eq!(
             read_saved_body(&runes_path),
             Some((q.version_id, runes.clone()))

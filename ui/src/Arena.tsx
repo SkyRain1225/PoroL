@@ -143,7 +143,8 @@ if (typeof window !== 'undefined') {
 }
 const recentlyScrolled = () => performance.now() - lastScrollAt < 250;
 
-export function AugmentTooltip({ text, children, button, tabIndex = 0, anchorClassName = 'champion-info', tooltipClassName = 'arena-tooltip', rarity }: {
+export function AugmentTooltip({ text, children, button, tabIndex = 0, anchorClassName = 'champion-info', tooltipClassName = 'arena-tooltip', rarity, placement, onClick }: {
+  placement?: 'cursor'; onClick?: () => void;
   text: ReactNode | (() => ReactNode); children: ReactNode; tabIndex?: number; button?: AugmentButton; anchorClassName?: string; tooltipClassName?: string;
   rarity?: number;
 }) {
@@ -153,14 +154,17 @@ export function AugmentTooltip({ text, children, button, tabIndex = 0, anchorCla
   const anchor = useRef<HTMLElement | null>(null);
   const setAnchor = useCallback((element: HTMLElement | null) => { anchor.current = element; }, []);
   const tooltip = useRef<HTMLSpanElement>(null);
+  const pointer = useRef({ x: 0, y: 0 });
   const visible = hover || focus;
   useLayoutEffect(() => {
     if (!visible || !anchor.current || !tooltip.current) return;
     const bounds = anchor.current.getBoundingClientRect();
     const { width, height } = tooltip.current.getBoundingClientRect();
     const { clientWidth, clientHeight } = document.documentElement;
-    const top = bounds.top >= height + 16 ? bounds.top - height - 8 : bounds.bottom + 8;
-    tooltip.current.style.left = `${Math.max(8, Math.min(bounds.left, clientWidth - width - 8))}px`;
+    const cursor = placement === 'cursor';
+    const top = cursor ? pointer.current.y + 18 : bounds.top >= height + 16 ? bounds.top - height - 8 : bounds.bottom + 8;
+    const left = cursor ? pointer.current.x - width / 2 : bounds.left;
+    tooltip.current.style.left = `${Math.max(8, Math.min(left, clientWidth - width - 8))}px`;
     tooltip.current.style.top = `${Math.max(8, Math.min(top, clientHeight - height - 8))}px`;
     const dismiss = () => { setHover(false); setFocus(false); };
     function onKeyDown(event: KeyboardEvent) {
@@ -176,15 +180,15 @@ export function AugmentTooltip({ text, children, button, tabIndex = 0, anchorCla
       window.removeEventListener('resize', dismiss);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [visible, text]);
+  }, [visible, text, placement]);
 
   const anchorProps = {
     className: anchorClassName,
     'data-rarity': rarity,
     ref: setAnchor,
     'aria-describedby': visible ? id : undefined,
-    onPointerEnter: (event: PointerEvent) => { if (event.pointerType !== 'touch' && !recentlyScrolled()) setHover(true); },
-    onPointerMove: (event: PointerEvent) => { if (!hover && event.pointerType !== 'touch' && !recentlyScrolled()) setHover(true); },
+    onPointerEnter: (event: PointerEvent) => { pointer.current = { x: event.clientX, y: event.clientY }; if (event.pointerType !== 'touch' && !recentlyScrolled()) setHover(true); },
+    onPointerMove: (event: PointerEvent) => { if (!hover) pointer.current = { x: event.clientX, y: event.clientY }; if (!hover && event.pointerType !== 'touch' && !recentlyScrolled()) setHover(true); },
     onPointerLeave: () => setHover(false),
     // 마우스 클릭으로 생긴 포커스에는 툴팁을 붙잡지 않는다(키보드 포커스만).
     onFocus: (event: FocusEvent<HTMLElement>) => setFocus(event.currentTarget.matches(':focus-visible')),
@@ -195,7 +199,8 @@ export function AugmentTooltip({ text, children, button, tabIndex = 0, anchorCla
       {button
         ? <button {...anchorProps} type="button" aria-label={button.ariaLabel} aria-pressed={button.pressed} data-champion-id={button.championId}
             onClick={event => button.onClick(event.currentTarget)}>{children}</button>
-        : <span {...anchorProps} tabIndex={tabIndex}>{children}</span>}
+        : <span {...anchorProps} tabIndex={tabIndex} onClick={onClick}
+          onKeyDown={onClick ? event => { if (event.key === 'Enter') onClick(); } : undefined}>{children}</span>}
       {visible && createPortal(
         <span id={id} ref={tooltip} className={`counter-tooltip ${tooltipClassName}`} role="tooltip">
           {typeof text === 'function' ? text() : text}

@@ -40,7 +40,7 @@ pub(crate) fn response(bytes: Option<Vec<u8>>) -> Response<Vec<u8>> {
                 .insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
             response.headers_mut().insert(
                 header::CACHE_CONTROL,
-                HeaderValue::from_static("public, max-age=31536000, immutable"),
+                HeaderValue::from_static("no-cache"),
             );
             response
         }

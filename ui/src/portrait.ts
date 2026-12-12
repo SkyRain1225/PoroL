@@ -9,14 +9,14 @@ function communityPortraitUrl(id: string | number) {
 
 export function portraitUrl(id: number): string {
   return isTauri()
-    ? `${localPortraitBase}${id}`
+    ? `${localPortraitBase}${id}?v=2`
     : communityPortraitUrl(id);
 }
 
 export function recoverPortrait({ currentTarget }: SyntheticEvent<HTMLImageElement>) {
   const src = currentTarget.src;
   if (src.startsWith(localPortraitBase)) {
-    currentTarget.src = communityPortraitUrl(src.slice(localPortraitBase.length));
+    currentTarget.src = communityPortraitUrl(src.slice(localPortraitBase.length).split('?')[0] ?? '');
   } else {
     currentTarget.style.visibility = 'hidden';
   }

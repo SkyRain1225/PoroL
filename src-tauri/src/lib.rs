@@ -5,6 +5,7 @@ mod autolaunch;
 mod game_data;
 mod lcu_watch;
 mod lol_install;
+mod match_search;
 mod portrait;
 mod skill_overlay;
 
@@ -19,6 +20,7 @@ use data::{
     lolps_build::{self, RiftBuild},
     lolps_synergy::{self, SynergyGroup},
     opgg::{self, Opgg},
+    patch_notes::{self, PatchNotes},
 };
 use domain::{ChampionId, ItemSet, Lane};
 use lcu::item_sets::{ItemSetApplier, ItemSetError};
@@ -441,6 +443,44 @@ async fn champion_patch_history(
         .map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+async fn latest_patch_notes() -> Result<PatchNotes, String> {
+    patch_notes::fetch().await.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn open_official_patch_notes(url: String) -> Result<(), String> {
+    let url = tauri::Url::parse(&url).map_err(|_| "invalid-patch-notes-url".to_owned())?;
+    if url.scheme() != "https"
+        || !matches!(
+            url.host_str(),
+            Some("www.leagueoflegends.com" | "leagueoflegends.com")
+        )
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+    {
+        return Err("invalid-patch-notes-url".to_owned());
+    }
+
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = std::process::Command::new("rundll32.exe");
+        command.arg("url.dll,FileProtocolHandler");
+        command
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("open");
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let mut command = std::process::Command::new("xdg-open");
+
+    command
+        .arg(url.as_str())
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
 fn champion_lane(lane: &str) -> Option<Lane> {
     match lane {
         "top" => Some(Lane::Top),
@@ -686,6 +726,7 @@ pub fn run() -> tauri::Result<()> {
         .manage(Opgg::default())
         .manage(BlitzArena::default())
         .manage(game_data::GameDataCache::default())
+        .manage(match_search::MatchSearchState::default())
         .register_asynchronous_uri_scheme_protocol("portrait", |ctx, request, responder| {
             let cache = ctx
                 .app_handle()
@@ -760,6 +801,11 @@ pub fn run() -> tauri::Result<()> {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            match_search::search_summoner,
+            match_search::search_summoner_suggest,
+            match_search::search_opgg_games,
+            match_search::search_lp_history,
+            match_search::search_flex_rank,
             app_version,
             autolaunch::set_auto_launch,
             set_auto_accept,
@@ -782,6 +828,8 @@ pub fn run() -> tauri::Result<()> {
             tier_list,
             champion_counters,
             champion_patch_history,
+            latest_patch_notes,
+            open_official_patch_notes,
             rift_build,
             rift_synergy,
             saved_rift_build,

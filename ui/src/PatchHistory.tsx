@@ -19,7 +19,7 @@ function timeAgo(date: string) {
 }
 
 /** 전·후의 구성이 같으면 달라진 숫자만 색으로 표시한다. 구성이 다르면 그대로 둔다. */
-function markChanged(before: string, after: string) {
+export function markChanged(before: string, after: string) {
   const split = (text: string) => text.match(/\d+(?:\.\d+)?%?|\D+/g) ?? [];
   const old = split(before);
   const next = split(after);
@@ -30,7 +30,7 @@ function markChanged(before: string, after: string) {
 }
 
 /** "Q - 역류" 같은 제목에서 스킬 아이콘 키를 찾는다. 스킬이 아니면(기본 능력치 등) 없음. */
-function skillKey(title: string) {
+export function skillKey(title: string) {
   if (/^(기본 지속 효과|패시브|P(?![a-z]))/.test(title)) return 'p';
   return /^([QWER])(?![a-z])/.exec(title)?.[1]?.toLowerCase();
 }

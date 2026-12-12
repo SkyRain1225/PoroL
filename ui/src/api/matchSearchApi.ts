@@ -1,0 +1,107 @@
+import { invoke } from '@tauri-apps/api/core';
+
+type RankLabel = string | number | null;
+export type RiotId = { name: string; tag: string };
+
+export function parseRiotId(value: string): RiotId | undefined {
+  const parts = value.split('#').map(part => part.trim());
+  const [name, tag] = parts;
+  if (parts.length !== 2 || !name || !tag || [...name].length > 64 || [...tag].length > 16
+    || /[\u0000-\u001f\u007f-\u009f]/u.test(name + tag)) return undefined;
+  return { name, tag: tag.toUpperCase() };
+}
+
+type SeasonRank = { tier: string; rank: string; lp: number | null };
+export type SeasonTier = SeasonRank & { season: string; highRank: SeasonRank | null };
+
+export type OpggPlayer = {
+  gameName: string;
+  tagLine: string;
+  puuid: string;
+  championId: number;
+  level: number | null;
+  teamKey: string;
+  position: string | null;
+  items: number[];
+  spells: number[];
+  runePrimary: number | null;
+  runeSecondary: number | null;
+  kills: number;
+  deaths: number;
+  assists: number;
+  cs: number;
+  opScore: number | null;
+  opScoreRank: number | null;
+  lpChange: number | null;
+  tier: string | null;
+};
+
+export type OpggGame = {
+  gameId: string;
+  createdAt: number;
+  lengthSeconds: number;
+  queueId: number | null;
+  win: boolean | null;
+  remake: boolean;
+  me: OpggPlayer;
+  players: OpggPlayer[];
+};
+
+export type OpggPage = { games: OpggGame[]; nextCursor: string | null };
+
+export type SummonerSuggestion = {
+  gameName: string;
+  tagLine: string;
+  tier: string;
+  rank: string;
+  profileIconId: number | null;
+  lp: number | null;
+};
+
+export type SummonerSearch = {
+  pastSeasons: SeasonTier[];
+  profile: {
+    gameName: string;
+    tagLine: string;
+    puuid: string;
+    profileIconId: number;
+    summonerLevel: number;
+    tier: RankLabel;
+    rank: RankLabel;
+    leaguePoints: number | null;
+    wins: number | null;
+    losses: number | null;
+    updatedAt: string | null;
+  };
+  mostPlayed: {
+    championId: number;
+    kills: number;
+    deaths: number;
+    assists: number;
+    counts: number;
+    wins: number;
+    losses: number;
+  }[];
+};
+
+export type LpPoint = { createdAt: string; tier: string; division: number | null; lp: number };
+export type FlexRank = { tier: string | null; rank: string | null; leaguePoints: number | null; wins: number; losses: number };
+export type LpHistoryKind = 'DAY' | 'WEEK' | 'MONTH';
+
+export const matchSearchApi = {
+  flexRank: (riotId: RiotId) => invoke<FlexRank | null>('search_flex_rank', { ...riotId }),
+  lpHistory: (riotId: RiotId, kind: LpHistoryKind) => invoke<LpPoint[]>('search_lp_history', { ...riotId, kind }),
+  suggest: (query: string) => invoke<SummonerSuggestion[]>('search_summoner_suggest', { query }),
+  opggGames: (riotId: RiotId, cursor: string | null = null) =>
+    invoke<OpggPage>('search_opgg_games', { ...riotId, cursor }),
+  summoner: (riotId: RiotId, refresh = false) => invoke<SummonerSearch>('search_summoner', { ...riotId, refresh }),
+};
+
+export function matchSearchError(error: unknown) {
+  switch (error) {
+    case 'notFound': return '소환사를 찾을 수 없습니다. 이름과 태그를 확인해 주세요.';
+    case 'invalidInput': return '검색 정보가 올바르지 않습니다.';
+    case 'parse': return 'op.gg 응답을 읽을 수 없습니다.';
+    default: return 'op.gg에 연결하지 못했습니다.';
+  }
+}

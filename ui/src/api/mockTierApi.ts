@@ -367,6 +367,35 @@ export const mockTierApi: TierApi = {
       { patch: '26.10', date: null, label: null, content: '버그 수정: 예시 문구' },
     ];
   },
+  async latestPatchNotes() {
+    return {
+      patchVersion: '16.23',
+      officialUrl: '',
+      champions: [
+        { title: '애쉬', type: 'buff', summary: '기본 공격 피해량이 증가합니다.', playerNote: '', details: [] },
+        {
+          title: '리 신', type: 'nerf', summary: '스킬 피해량이 감소합니다.', playerNote: '',
+          details: [
+            { text: 'Q - 음파 · 피해량 : 55/80/105/130/155 (+추가 공격력의 115%) ⇒ 50/75/100/125/150 (+추가 공격력의 115%)', gameMode: null, targetKey: 'Q', type: 'nerf' },
+          ],
+        },
+        {
+          title: '아크샨', type: 'buff', summary: '영웅의 비상 피해량이 증가합니다.', playerNote: '',
+          details: [
+            { text: 'E - 영웅의 비상 · 피해량 : 8/16/24/32/40 (+공격력의 25%) ⇒ 12/21/30/39/48 (+공격력의 25%)', gameMode: null, targetKey: 'E', type: 'buff' },
+          ],
+        },
+      ],
+      items: [],
+      runesSystems: [],
+      arenaAram: [
+        {
+          title: '새 증강', type: 'added', summary: '칼바람 나락에 새 증강이 추가됩니다.', playerNote: '',
+          details: [{ text: '칼바람 나락에서 선택할 수 있습니다.', gameMode: 'ARAM', targetKey: null, type: null }],
+        },
+      ],
+    };
+  },
   async counters(championId, { lane, version }) {
     const rows = lane === 'aram' ? [] : rowsByLane[lane];
     const index = rows.findIndex(([id]) => id === championId);
