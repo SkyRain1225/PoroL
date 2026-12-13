@@ -111,6 +111,14 @@ function useIcons(file: 'items' | 'cherry-augments', field: string, enabled: boo
 function HomePatchNotes() {
   const id = useId();
   const [tab, setTab] = useState(0);
+  // 처음에는 비워 두어 첫 화면에서는 움직이지 않는다.
+  const [slide, setSlide] = useState<'next' | 'prev'>();
+
+  function selectTab(next: number) {
+    if (next === tab) return;
+    setSlide(next > tab ? 'next' : 'prev');
+    setTab(next);
+  }
   const { data, loading } = useCachedTierQuery(patchNotesKey, loadPatchNotes);
   const officialUrl = officialPatchNotesUrl(data?.officialUrl);
   const itemIcons = useIcons('items', 'iconPath', true);
@@ -135,7 +143,7 @@ function HomePatchNotes() {
       default: return;
     }
     event.preventDefault();
-    setTab(next);
+    selectTab(next);
     document.getElementById(`${id}-tab-${next}`)?.focus();
   }
 
@@ -153,7 +161,7 @@ function HomePatchNotes() {
             {TABS.map(({ key, label }, index) => (
               <button key={key} id={`${id}-tab-${index}`} type="button" role="tab"
                 aria-selected={tab === index} aria-controls={`${id}-panel-${index}`}
-                tabIndex={tab === index ? 0 : -1} onClick={() => setTab(index)} onKeyDown={moveTab}>
+                tabIndex={tab === index ? 0 : -1} onClick={() => selectTab(index)} onKeyDown={moveTab}>
                 {label}
               </button>
             ))}
@@ -164,7 +172,7 @@ function HomePatchNotes() {
               : key === 'champions' ? splitChanges(data.champions, false) : data[key];
             return (
             <div key={key} id={`${id}-panel-${index}`} role="tabpanel"
-              aria-labelledby={`${id}-tab-${index}`} hidden={tab !== index} tabIndex={0}>
+              aria-labelledby={`${id}-tab-${index}`} hidden={tab !== index} tabIndex={0} data-slide={slide}>
               {tab === index && (items.length ? key === 'champions' || key === 'classic' ? (
                 <HomeChampionChanges changes={items} />
               ) : (

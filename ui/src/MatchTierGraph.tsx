@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { matchSearchApi, type LpHistoryKind, type LpPoint, type SummonerSearch } from './api/matchSearchApi';
 
 const TIERS = ['IRON', 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'EMERALD', 'DIAMOND', 'MASTER', 'GRANDMASTER', 'CHALLENGER'];
@@ -52,14 +52,18 @@ export function TierGraph({ summoner }: { summoner: SummonerSearch }) {
           onClick={() => setKind(item.kind)}>{item.label}</button>)}
       </div>
     </figcaption>
-    <GraphBody data={data} />
+    <GraphBody kind={kind} data={data} />
   </figure>;
 }
 
-function GraphBody({ data }: { data: LpPoint[] | 'error' | undefined }) {
+function GraphBody({ kind, data }: { kind: LpHistoryKind; data: LpPoint[] | 'error' | undefined }) {
   const ref = useRef<HTMLDivElement>(null);
   const [boxWidth, setBoxWidth] = useState(560);
-  useEffect(() => {
+  // 처음 열 때는 전환 효과를 빼서 펼침 동작과 겹치지 않게 한다.
+  const firstKind = useRef(kind);
+  const switched = useRef(false);
+  if (kind !== firstKind.current) switched.current = true;
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const update = () => setBoxWidth(Math.max(320, Math.round(el.clientWidth)));
@@ -68,7 +72,7 @@ function GraphBody({ data }: { data: LpPoint[] | 'error' | undefined }) {
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  return <div ref={ref} className="match-tier-graph-body">{renderGraph(data, boxWidth)}</div>;
+  return <div ref={ref} className="match-tier-graph-body"><div key={kind} className={switched.current ? 'match-tier-graph-swap' : undefined}>{renderGraph(data, boxWidth)}</div></div>;
 }
 
 function renderGraph(data: LpPoint[] | 'error' | undefined, width: number) {

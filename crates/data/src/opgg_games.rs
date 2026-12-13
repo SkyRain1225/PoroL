@@ -181,20 +181,7 @@ impl Identity {
         let league_points = tier
             .as_ref()
             .and_then(|_| u32::try_from(solo["lp"].as_u64()?).ok());
-        let profile_icon_id = row["profile_image_url"]
-            .as_str()
-            .and_then(|url| Url::parse(url).ok())
-            .and_then(|url| {
-                url.path()
-                    .rsplit('/')
-                    .next()?
-                    .strip_prefix("profileIcon")?
-                    .split_once('.')?
-                    .0
-                    .parse()
-                    .ok()
-            })
-            .unwrap_or_default();
+        let profile_icon_id = icon_id(row["profile_image_url"].as_str());
         Ok(Self {
             base,
             id,
@@ -633,6 +620,7 @@ pub struct OpggPlayer {
     game_name: String,
     tag_line: String,
     puuid: String,
+    profile_icon_id: u32,
     champion_id: u32,
     level: Option<u32>,
     team_key: String,
@@ -645,8 +633,20 @@ pub struct OpggPlayer {
     deaths: u32,
     assists: u32,
     cs: u32,
+    cs_available: bool,
+    win: Option<bool>,
+    lane_score: Option<u32>,
+    total_damage_dealt_to_champions: Option<u32>,
+    total_damage_taken: Option<u32>,
+    gold_earned: Option<u32>,
+    ward_place: Option<u32>,
+    ward_kill: Option<u32>,
+    vision_wards_bought_in_game: Option<u32>,
     op_score: Option<f64>,
     op_score_rank: Option<u32>,
+    largest_multi_kill: Option<u32>,
+    is_opscore_max_in_team: Option<bool>,
+    keyword: Option<String>,
     lp_change: Option<i32>,
     tier: Option<String>,
 }
@@ -668,6 +668,7 @@ struct Game {
     created_at: String,
     game_length_second: u32,
     queue_id: Option<u32>,
+    is_opscore_active: Option<bool>,
     participants: Vec<Participant>,
 }
 
@@ -686,11 +687,28 @@ struct Participant {
     tier_info: Option<TierInfo>,
 }
 
+// 아이콘 주소(.../profileIcon{ID}.jpg)에서 ID만 꺼낸다. 없으면 0.
+fn icon_id(url: Option<&str>) -> u32 {
+    url.and_then(|url| Url::parse(url).ok())
+        .and_then(|url| {
+            url.path()
+                .rsplit('/')
+                .next()?
+                .strip_prefix("profileIcon")?
+                .split_once('.')?
+                .0
+                .parse()
+                .ok()
+        })
+        .unwrap_or_default()
+}
+
 #[derive(Default, Deserialize)]
 struct Summoner {
     game_name: Option<String>,
     tagline: Option<String>,
     puuid: Option<String>,
+    profile_image_url: Option<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -708,8 +726,18 @@ struct Stats {
     minion_kill: Option<u32>,
     neutral_minion_kill: Option<u32>,
     result: Option<String>,
+    lane_score: Option<u32>,
+    total_damage_dealt_to_champions: Option<u32>,
+    total_damage_taken: Option<u32>,
+    gold_earned: Option<u32>,
+    ward_place: Option<u32>,
+    ward_kill: Option<u32>,
+    vision_wards_bought_in_game: Option<u32>,
     op_score: Option<f64>,
     op_score_rank: Option<u32>,
+    largest_multi_kill: Option<u32>,
+    is_opscore_max_in_team: Option<bool>,
+    keyword: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -735,6 +763,7 @@ impl From<Participant> for OpggPlayer {
             game_name: summoner.game_name.unwrap_or_default(),
             tag_line: summoner.tagline.unwrap_or_default(),
             puuid: summoner.puuid.unwrap_or_default(),
+            profile_icon_id: icon_id(summoner.profile_image_url.as_deref()),
             champion_id: p.champion_id,
             level: p.stats.champion_level,
             team_key: p.team_key,
@@ -751,8 +780,24 @@ impl From<Participant> for OpggPlayer {
                 .minion_kill
                 .unwrap_or_default()
                 .saturating_add(p.stats.neutral_minion_kill.unwrap_or_default()),
+            cs_available: p.stats.minion_kill.is_some() || p.stats.neutral_minion_kill.is_some(),
+            win: match p.stats.result.as_deref() {
+                Some("WIN") => Some(true),
+                Some("LOSE") => Some(false),
+                _ => None,
+            },
+            lane_score: p.stats.lane_score,
+            total_damage_dealt_to_champions: p.stats.total_damage_dealt_to_champions,
+            total_damage_taken: p.stats.total_damage_taken,
+            gold_earned: p.stats.gold_earned,
+            ward_place: p.stats.ward_place,
+            ward_kill: p.stats.ward_kill,
+            vision_wards_bought_in_game: p.stats.vision_wards_bought_in_game,
             op_score: p.stats.op_score,
             op_score_rank: p.stats.op_score_rank,
+            largest_multi_kill: p.stats.largest_multi_kill,
+            is_opscore_max_in_team: p.stats.is_opscore_max_in_team,
+            keyword: p.stats.keyword,
             lp_change: p.tier_diff.and_then(|diff| diff.lp_change),
             tier: p.tier_info.and_then(|info| info.tier),
         }
@@ -845,23 +890,24 @@ fn parse_page(body: Value, puuid: &str, cursor: Option<&str>) -> Result<OpggPage
             .iter()
             .position(|p| p.summoner.as_ref().and_then(|s| s.puuid.as_deref()) == Some(puuid))
             .ok_or(Error::Parse)?;
-        let (win, remake) = match game.participants[index].stats.result.as_deref() {
-            Some("WIN") => (Some(true), false),
-            Some("LOSE") => (Some(false), false),
-            Some("REMAKE") => (None, true),
-            _ => (None, false),
-        };
-        let players: Vec<_> = game
+        let remake = game.participants[index].stats.result.as_deref() == Some("REMAKE");
+        let mut players: Vec<_> = game
             .participants
             .into_iter()
             .map(OpggPlayer::from)
             .collect();
+        // OP 스코어를 내지 않는 판의 팀 1등 표시는 쓰지 않는다
+        if game.is_opscore_active == Some(false) {
+            for player in &mut players {
+                player.is_opscore_max_in_team = None;
+            }
+        }
         games.push(OpggGame {
             game_id: game.id,
             created_at: timestamp_ms(&game.created_at).ok_or(Error::Parse)?,
             length_seconds: game.game_length_second,
             queue_id: game.queue_id,
-            win,
+            win: players[index].win,
             remake,
             me: players[index].clone(),
             players,
@@ -955,9 +1001,10 @@ mod tests {
         );
         assert_eq!((profile.wins, profile.losses), (Some(60), Some(56)));
         assert_eq!(
-            most.iter().map(|c| c.champion_id).collect::<Vec<_>>(),
+            most.iter().take(3).map(|c| c.champion_id).collect::<Vec<_>>(),
             [111, 555, 164]
         );
+        assert_eq!(most.len(), 39);
         assert_eq!(
             serde_json::to_value(&most[0]).unwrap(),
             json!({
@@ -1125,6 +1172,75 @@ mod tests {
             (902, 21, None)
         );
         assert_eq!(game.me.items, [2031, 0, 0, 0, 0, 0, 3364]);
+    }
+
+    #[test]
+    fn parses_optional_match_details_into_the_ui_contract() {
+        let mut body = sample_page();
+        let participants = body["data"][0]["participants"].as_array_mut().unwrap();
+        let puuid = participants[0]["summoner"]["puuid"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let details = [
+            ("lane_score", "laneScore", 45),
+            (
+                "total_damage_dealt_to_champions",
+                "totalDamageDealtToChampions",
+                25_000,
+            ),
+            ("total_damage_taken", "totalDamageTaken", 18_500),
+            ("gold_earned", "goldEarned", 12_345),
+            ("ward_place", "wardPlace", 0),
+            ("ward_kill", "wardKill", 3),
+            ("vision_wards_bought_in_game", "visionWardsBoughtInGame", 2),
+        ];
+        for (index, (source, _, value)) in details.iter().enumerate() {
+            participants[0]["stats"][*source] = json!(value);
+            if index % 2 == 0 {
+                participants[1]["stats"][*source] = Value::Null;
+            }
+        }
+        participants[1]["stats"]["result"] = json!("LOSE");
+        participants[1]["stats"]["minion_kill"] = Value::Null;
+        participants[1]["stats"]
+            .as_object_mut()
+            .unwrap()
+            .remove("neutral_minion_kill");
+
+        let page = parse_page(body, &puuid, None).unwrap();
+        let game = serde_json::to_value(&page.games[0]).unwrap();
+        for (_, field, value) in details {
+            assert_eq!(game["me"][field], json!(value));
+            assert_eq!(game["players"][0][field], json!(value));
+            assert_eq!(game["players"][1].get(field), Some(&Value::Null));
+        }
+        assert_eq!(game["me"]["win"], true);
+        assert_eq!(game["players"][1]["win"], false);
+        assert_eq!(game["me"]["csAvailable"], true);
+        assert_eq!(game["players"][1]["csAvailable"], false);
+        assert_eq!(game["players"][1]["cs"], 0);
+    }
+
+    #[test]
+    fn passes_badge_values_and_drops_team_best_without_op_score() {
+        let mut body = sample_page();
+        let participants = &mut body["data"][0]["participants"];
+        let puuid = participants[0]["summoner"]["puuid"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        participants[0]["stats"]["largest_multi_kill"] = json!(3);
+        participants[0]["stats"]["is_opscore_max_in_team"] = json!(true);
+        participants[0]["stats"]["keyword"] = json!("UNSTOPPABLE");
+        for (active, expected) in [(true, json!(true)), (false, Value::Null)] {
+            body["data"][0]["is_opscore_active"] = json!(active);
+            let page = parse_page(body.clone(), &puuid, None).unwrap();
+            let me = serde_json::to_value(&page.games[0]).unwrap()["me"].clone();
+            assert_eq!(me["largestMultiKill"], 3);
+            assert_eq!(me["keyword"], "UNSTOPPABLE");
+            assert_eq!(me["isOpscoreMaxInTeam"], expected);
+        }
     }
 
     #[test]

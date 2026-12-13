@@ -18,6 +18,7 @@ export type OpggPlayer = {
   gameName: string;
   tagLine: string;
   puuid: string;
+  profileIconId: number;
   championId: number;
   level: number | null;
   teamKey: string;
@@ -30,8 +31,20 @@ export type OpggPlayer = {
   deaths: number;
   assists: number;
   cs: number;
+  csAvailable?: boolean;
+  win?: boolean | null;
+  laneScore?: number | null;
+  totalDamageDealtToChampions?: number | null;
+  totalDamageTaken?: number | null;
+  goldEarned?: number | null;
+  wardPlace?: number | null;
+  wardKill?: number | null;
+  visionWardsBoughtInGame?: number | null;
   opScore: number | null;
   opScoreRank: number | null;
+  largestMultiKill?: number | null;
+  isOpscoreMaxInTeam?: boolean | null;
+  keyword?: string | null;
   lpChange: number | null;
   tier: string | null;
 };

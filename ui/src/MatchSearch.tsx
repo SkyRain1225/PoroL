@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { matchSearchApi, type FlexRank, type RiotId, type SummonerSearch } from './api/matchSearchApi';
 import type { GameData, TierApi } from './api/tierApi';
 import { useGameData } from './itemTooltip';
@@ -60,13 +60,15 @@ function updatedText(updatedAt: string | null, now: number) {
   return `최근 업데이트: ${ago}`;
 }
 
-function Profile({ summoner, data, refreshing, onRefresh }: { summoner: SummonerSearch; data?: GameData; refreshing: boolean; onRefresh: () => void }) {
+function Profile({ summoner, data, refreshing, onRefresh, graphKey }: { summoner: SummonerSearch; data?: GameData; refreshing: boolean; onRefresh: () => void; graphKey: number }) {
   const { profile } = summoner;
   const wins = profile.wins ?? 0;
   const losses = profile.losses ?? 0;
   const [cooldownEnd, setCooldownEnd] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [graphOpen, setGraphOpen] = useState(false);
+  // 한 번 열면 남겨 둔다. 다시 열 때 새로 불러오지 않는다.
+  const [graphMounted, setGraphMounted] = useState(false);
   const [flex, setFlex] = useState<FlexRank | null>(null);
   useEffect(() => {
     let live = true;
@@ -74,6 +76,16 @@ function Profile({ summoner, data, refreshing, onRefresh }: { summoner: Summoner
     matchSearchApi.flexRank({ name: profile.gameName, tag: profile.tagLine }).then(value => { if (live) setFlex(value); }, () => {});
     return () => { live = false; };
   }, [profile.gameName, profile.tagLine]);
+  const wasRefreshing = useRef(refreshing);
+  // 재사용 대기는 갱신이 끝나 새 데이터가 도착한 뒤부터 센다.
+  useLayoutEffect(() => {
+    if (wasRefreshing.current && !refreshing) {
+      const done = Date.now();
+      setNow(done);
+      setCooldownEnd(done + REFRESH_COOLDOWN_MS);
+    }
+    wasRefreshing.current = refreshing;
+  }, [refreshing]);
   const cooldown = Math.max(0, Math.ceil((cooldownEnd - now) / 1000));
   useEffect(() => {
     if (cooldownEnd <= Date.now()) return;
@@ -90,12 +102,13 @@ function Profile({ summoner, data, refreshing, onRefresh }: { summoner: Summoner
       <div>
         <h1><CopyRiotId name={profile.gameName} tag={profile.tagLine} /><FavoriteStar name={profile.gameName} tag={profile.tagLine} /></h1>
         <div className="match-identity-meta">
-          <button type="button" className="match-button" disabled={refreshing || cooldown > 0}
-            onClick={() => { setCooldownEnd(Date.now() + REFRESH_COOLDOWN_MS); setNow(Date.now()); onRefresh(); }}>
-            {refreshing ? '갱신 중…' : '전적 갱신'}
+          <button type="button" className="match-button match-refresh-button" disabled={refreshing || cooldown > 0}
+            aria-busy={refreshing} aria-label={refreshing ? '전적 갱신 중' : undefined} onClick={onRefresh}>
+            <span>전적 갱신</span>
+            {refreshing && <i className="match-refresh-spinner" aria-hidden="true" />}
           </button>
           <button type="button" className="match-button match-tier-graph-toggle" aria-expanded={graphOpen}
-            onClick={() => setGraphOpen(open => !open)}>티어 그래프</button>
+            onClick={() => { setGraphMounted(true); setGraphOpen(!graphOpen); }}>티어 그래프</button>
         </div>
         <p className="match-refresh-status match-muted" role="status">
           {cooldown > 0 ? `갱신 가능 시간: ${cooldown >= 60 ? '1분' : `${cooldown}초`} 후` : updatedText(profile.updatedAt, now)}
@@ -128,61 +141,41 @@ function Profile({ summoner, data, refreshing, onRefresh }: { summoner: Summoner
         </span>
       </div>}
     </div>
-    {summoner.mostPlayed.length > 0 && <section className="match-most-played">
-      <h2>이번 시즌 모스트</h2>
-      <MostPlayedScroller><ul>
-        {summoner.mostPlayed.map(champion => {
-          const games = champion.wins + champion.losses;
-          const kda = champion.deaths === 0 ? '퍼펙트' : ((champion.kills + champion.assists) / champion.deaths).toFixed(2);
-          return <li key={champion.championId}>
-            <MatchChampion id={champion.championId} data={data} label />
-            <span>
-              <strong>{championName(champion.championId, data)}</strong>
-              <small className="match-muted">{champion.wins}승 {champion.losses}패{games > 0 && ` · ${Math.round(100 * champion.wins / games)}%`} · KDA {kda}</small>
-            </span>
-          </li>;
-        })}
-      </ul></MostPlayedScroller>
-    </section>}
-    {graphOpen && <div className="match-tier-graph-panel"><TierGraph summoner={summoner} /></div>}
+    {graphMounted && <div className="match-tier-graph-fold" data-open={graphOpen} {...(!graphOpen && { inert: '' })}>
+      <div><div className="match-tier-graph-panel"><TierGraph key={graphKey} summoner={summoner} /></div></div>
+    </div>}
   </header>;
 }
 
-function MostPlayedScroller({ children }: { children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [edge, setEdge] = useState({ start: true, end: true });
-  const update = useCallback(() => {
-    const el = box.current;
-    if (el) setEdge({ start: el.scrollLeft <= 1, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 });
-  }, []);
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [update]);
-  const go = (dir: number) => {
-    const el = box.current;
-    if (!el) return;
-    const items = Array.from(el.querySelectorAll('li'));
-    const view = el.scrollLeft + el.clientWidth;
-    if (dir > 0) {
-      const last = items.filter(item => item.offsetLeft < view - 1).pop();
-      const target = last && last.offsetLeft > el.scrollLeft + 1 ? last.offsetLeft : el.scrollLeft + el.clientWidth * 0.8;
-      el.scrollTo({ left: target, behavior: 'smooth' });
-    } else {
-      const first = items.find(item => item.offsetLeft + item.offsetWidth > el.scrollLeft + 1);
-      const target = first && first.offsetLeft + first.offsetWidth < view - 1 ? first.offsetLeft + first.offsetWidth - el.clientWidth : el.scrollLeft - el.clientWidth * 0.8;
-      el.scrollTo({ left: target, behavior: 'smooth' });
-    }
-  };
-  return <div className="match-most-scroller" data-start={edge.start} data-end={edge.end}>
-    <button type="button" aria-label="이전 챔피언" hidden={edge.start && edge.end} disabled={edge.start} onClick={() => go(-1)}>‹</button>
-    <div ref={box} className="match-most-track" onScroll={update}>{children}</div>
-    <button type="button" aria-label="다음 챔피언" hidden={edge.start && edge.end} disabled={edge.end} onClick={() => go(1)}>›</button>
-  </div>;
+const MOST_PLAYED_ROWS = 7;
+
+function MostPlayed({ champions, data }: { champions: SummonerSearch['mostPlayed']; data?: GameData }) {
+  const [all, setAll] = useState(false);
+  if (champions.length === 0) return null;
+  return <section className="match-most-played">
+    <h2>이번 시즌 모스트</h2>
+    <ul>
+      {(all ? champions : champions.slice(0, MOST_PLAYED_ROWS)).map(champion => {
+        const games = champion.wins + champion.losses;
+        const rate = games > 0 ? Math.round(100 * champion.wins / games) : 0;
+        const kda = champion.deaths === 0 ? '퍼펙트' : ((champion.kills + champion.assists) / champion.deaths).toFixed(2);
+        return <li key={champion.championId}>
+          <MatchChampion id={champion.championId} data={data} label />
+          <span className="match-most-name">
+            <strong>{championName(champion.championId, data)}</strong>
+            <small data-tier={champion.deaths === 0 ? 5 : Math.min(5, Math.max(2, Math.floor(Number(kda))))}>KDA {kda}</small>
+          </span>
+          <span className="match-most-record">
+            <strong data-rate={rate >= 60 ? 'high' : rate >= 50 ? 'mid' : 'low'}>{rate}%</strong>
+            <small>{champion.wins + champion.losses}게임</small>
+          </span>
+        </li>;
+      })}
+    </ul>
+    {champions.length > MOST_PLAYED_ROWS && <button type="button" className="match-most-toggle" aria-expanded={all} onClick={() => setAll(!all)}>
+      {all ? '접기' : '더 보기'}
+    </button>}
+  </section>;
 }
 
 type SearchProps = {
@@ -211,13 +204,14 @@ function SearchResults({ riotId, api, gameData, onSearch }: SearchProps) {
   return <section className="match-search-page" aria-label="전적 검색">
     {!summoner && <div className="match-search-toolbar"><strong>{riotId.name}#{riotId.tag}</strong></div>}
     {summoner ? <>
-      <Profile summoner={summoner} data={data} refreshing={refreshing}
+      <Profile summoner={summoner} data={data} refreshing={refreshing} graphKey={gamesKey}
         onRefresh={() => { setRefreshing(true); setRefreshes(previous => previous + 1); }} />
     </> : <MatchRequestStatus result={result} loading="소환사 프로필을 불러오는 중입니다." retry={retry} />}
     {catalog.result?.failed && <div className="match-status" role="status">
       <p>게임 아이콘과 이름을 불러오지 못했습니다.</p>
       <button className="match-button" type="button" onClick={catalog.retry}>다시 시도</button>
     </div>}
-    <GamePages key={gamesKey} riotId={riotId} data={data} onSearch={onSearch} />
+    <GamePages key={gamesKey} riotId={riotId} data={data} onSearch={onSearch}
+      side={summoner && <MostPlayed champions={summoner.mostPlayed} data={data} />} />
   </section>;
 }
