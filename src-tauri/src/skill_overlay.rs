@@ -268,6 +268,11 @@ impl Overlay {
         self.game.send_if_modified(|game| game.take().is_some());
     }
 
+    /// Wakes both overlay tasks so one that gave up on this game starts over. The game is kept.
+    fn restart_game(&self) {
+        self.game.send_modify(|_| {});
+    }
+
     pub fn reset(&self) {
         self.clear_pick();
         self.stop_game();
@@ -281,6 +286,16 @@ pub fn set_skill_overlay_enabled(enabled: bool, state: State<'_, Overlay>) {
         *current = enabled;
         changed
     });
+}
+
+#[tauri::command]
+pub async fn restart_overlays(
+    state: State<'_, Overlay>,
+    opgg: State<'_, data::opgg::Opgg>,
+) -> Result<(), ()> {
+    opgg.clear_cache().await;
+    state.restart_game();
+    Ok(())
 }
 
 #[tauri::command]

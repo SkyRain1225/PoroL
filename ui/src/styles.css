@@ -356,11 +356,16 @@ button:focus-visible {
 }
 
 /* 라이브 버튼이 있으면 그쪽이 아래로 미는 역할을 맡는다. */
-.tier-sidebar .tier-sidebar-live {
+.tier-sidebar .tier-sidebar-ingame {
   margin-top: auto;
+}
+
+.tier-sidebar .tier-sidebar-ingame,
+.tier-sidebar .tier-sidebar-live {
   color: #9facc6;
 }
 
+.tier-sidebar .tier-sidebar-ingame + .tier-sidebar-settings,
 .tier-sidebar .tier-sidebar-live + .tier-sidebar-settings {
   margin-top: 0;
 }
@@ -370,10 +375,16 @@ button:focus-visible {
   stroke: none;
 }
 
+.tier-sidebar-ingame path.is-active {
+  stroke: var(--accent);
+}
+
 .tier-sidebar-live circle.is-active {
   fill: var(--accent);
 }
 
+.tier-sidebar .tier-sidebar-ingame:hover,
+.tier-sidebar .tier-sidebar-ingame[aria-pressed='true'],
 .tier-sidebar .tier-sidebar-live:hover,
 .tier-sidebar .tier-sidebar-live[aria-pressed='true'] {
   color: #e9ecf1;
@@ -3917,6 +3928,7 @@ img[src]:not([data-img-ready]) {
 .settings-text { display: flex; flex-direction: column; gap: 4px; min-inline-size: 0; }
 .settings-label { font-size: 14px; font-weight: 600; }
 .settings-desc { font-size: 13px; color: #9facc6; }
+.settings-notice { display: block; margin-block: 4px 0; font-weight: 600; color: #f0c94a; }
 .settings-switch { position: relative; flex: none; inline-size: 40px; block-size: 22px; padding: 0;
   border: 1px solid #212937; border-radius: 999px; background: #2a3549; cursor: pointer;
   transition: background-color var(--select-motion); }
@@ -4964,13 +4976,6 @@ html[data-champ-select=""] .title-bar::after {
   opacity: 0.4;
 }
 
-.bench-win-rate {
-  color: var(--muted);
-  font-size: 0.6875rem;
-  font-variant-numeric: tabular-nums;
-  line-height: 0.875rem;
-}
-
 .bench-error {
   position: absolute;
   inset: auto 0.75rem 0 auto;
@@ -5041,7 +5046,6 @@ html[data-champ-select=""] .title-bar::after {
 }
 
 /* 승률 줄이 있는 칼바람만 알약이 그만큼 높다. */
-.bench-bar:has(.bench-win-rate) { --bench-height: 5.625rem; }
 
 /* 알약은 위로 올라가 사라지고, 버튼은 그 자리로 따라 올라간다. */
 .bench-bar .bench-slots {
@@ -5102,6 +5106,8 @@ html[data-champ-select=""] .title-bar::after {
 /* 사이드바 라이브 버튼: 픽이 없을 때의 대기 화면 */
 .live-page { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 70vh; text-align: center; }
 .live-page img { width: 7.5rem; height: 7.5rem; object-fit: contain; }
+/* 유령 포로는 그림 안 여백이 커서 배치는 그대로 두고 그림만 키운다. */
+.live-page img.live-ghost { scale: 1.3; }
 .live-page h1 { margin: 4px 0 0; font-size: 15px; font-weight: 600; color: #e9ecf1; }
 .live-page p { margin: 0; font-size: 12px; color: #9facc6; }
 .live-page button { margin-top: 8px; padding: 6px 16px; border: 1px solid #212937; border-radius: 6px; background: #2a3549; color: #e9ecf1; font-size: 12px; font-weight: 600; cursor: pointer; }
@@ -5667,6 +5673,8 @@ html[data-champ-select=""] .title-bar::after {
 .match-champion { display: block; flex-shrink: 0; width: 2rem; height: 2rem; border-radius: 0.375rem; }
 .match-row-lane, .match-row-time { color: var(--muted); }
 .match-status { margin: 0; padding: 0.875rem; color: var(--muted); }
+.match-skeleton-lines { display: grid; gap: 0.5rem; justify-items: start; align-content: center; min-width: 0; }
+.match-skeleton-line { display: flex; align-items: center; gap: 0.5rem; max-width: 100%; }
 .match-status p { margin: 0 0 0.5rem; }
 .match-detail {
   min-width: 0;
@@ -5901,42 +5909,48 @@ html[data-champ-select=""] .title-bar::after {
 .match-row-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
 .match-row-meta, .match-row-build, .match-row-stats, .match-row-loadout { display: grid; gap: 0.2rem; }
 .match-row-meta, .match-row-stats span, .match-row-teams { color: var(--muted); font-size: 0.75rem; }
-.match-row-meta strong { color: var(--result-color); font-size: 0.875rem; }
-.match-row-meta b { font-size: 0.8125rem; }
+.match-row-meta strong { color: var(--result-color); font-size: 0.875rem; font-weight: 500; }
+.match-row-meta b { font-size: 0.8125rem; font-weight: 500; }
 .match-row-meta hr { justify-self: start; width: 3rem; margin: 0.25rem 0; border: 0; border-top: 1px solid color-mix(in srgb, var(--result-color) 35%, transparent); }
-/* 왼쪽은 초상화·KDA 아래에 아이템 줄, 오른쪽은 두 줄에 걸친 라인전·CS·티어. */
+/* 위는 초상화·KDA와 라인전·CS·티어, 아래는 두 칸을 가로지르는 아이템·태그 한 줄. */
 .match-row-build { grid-template-columns: minmax(0, 18rem) auto; justify-content: start; align-items: center; gap: 0.375rem 0.75rem; }
 .match-row-build > :not(.match-row-extra) { grid-column: 1; }
 .match-row-meta { gap: 0.0625rem; }
-.match-row-gear { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
+.match-row-gear { display: flex; align-items: center; gap: 0.25rem 0.5rem; }
+/* inline-size 격리: 태그가 길어도 위 두 칸의 너비를 밀지 않는다. */
+.match-row-build > .match-row-gear { grid-column: 1 / -1; grid-row: 2; contain: inline-size; }
 .match-row-performance, .match-row-items, .match-row-marks { display: flex; align-items: center; gap: 0.1875rem; }
 .match-row-portrait { position: relative; margin-inline-end: 0.125rem; }
-.match-row-portrait .match-champion { width: 3.5rem; height: 3.5rem; transform: scale(1.1); clip-path: circle(45.45%); }
+.match-row-portrait .match-champion { width: 3.125rem; height: 3.125rem; transform: scale(1.1); clip-path: circle(45.45%); }
 .match-row-portrait small {
   position: absolute;
   inset: auto 0 0 auto;
   padding-inline: 0.2rem;
   border-radius: 0.25rem;
   color: white;
-  background: #171c25;
+  background: #374560;
   font-weight: 600;
 }
-.match-row-loadout .match-asset { width: 1.625rem; height: 1.625rem; }
+.match-row-loadout .match-asset { width: 1.4375rem; height: 1.4375rem; }
 .match-row-loadout + .match-row-loadout .match-asset { border-radius: 50%; }
+/* 핵심 룬은 검은 원에 꽉 채우고, 보조 계열은 원 없이 작게. */
+.match-row-loadout + .match-row-loadout .match-asset:first-child { background: #080b10; }
+.match-row-loadout + .match-row-loadout .match-asset:first-child img { transform: scale(1.15); }
+.match-row-loadout + .match-row-loadout .match-asset:last-child { padding: 0.25rem; background: transparent; }
 .match-row-items .match-asset:empty { background: rgb(0 0 0 / 0.25); }
 .match-row-stats { min-width: 6.5rem; margin-inline-start: 0.875rem; justify-items: center; }
-.match-row-stats strong { font-size: 1.125rem; white-space: nowrap; }
+.match-row-stats strong { font-size: 1.125rem; font-weight: 500; white-space: nowrap; }
 .match-row-stats i { color: var(--muted); font-style: normal; font-weight: 400; }
 .match-row-stats em { color: var(--match-loss); font-style: normal; }
-.match-row-extra { grid-column: 2; grid-row: 1 / span 2; align-self: stretch; align-content: center; display: grid; gap: 0.0625rem; padding-inline-start: 0.75rem; border-inline-start: 1px solid color-mix(in srgb, var(--result-color) 35%, transparent); color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+.match-row-extra { grid-column: 2; grid-row: 1; align-self: stretch; align-content: center; display: grid; gap: 0.0625rem; padding-inline-start: 0.75rem; border-inline-start: 1px solid color-mix(in srgb, var(--result-color) 35%, transparent); color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
 .match-row-extra [data-low='true'] { color: var(--match-loss); }
 .match-row-performance { flex-wrap: wrap; }
-.match-row-items .match-asset { width: 1.375rem; height: 1.375rem; }
+.match-row-items .match-asset { width: 1.625rem; height: 1.625rem; }
 .match-row-items { gap: 0.125rem; }
 .match-row-marks { gap: 0.25rem; }
 .match-row-marks:empty { display: none; }
-.match-row-marks span { padding: 0.1rem 0.375rem; border-radius: 999px; background: #293446; font-size: 0.75rem; white-space: nowrap; }
-.match-row-marks span[data-kind] { padding-inline: 0.5rem; border-radius: 999px; color: #fff; font-weight: 700; }
+.match-row-marks span { padding: 0.1rem 0.375rem; border-radius: 999px; background: #374560; font-size: 0.75rem; white-space: nowrap; }
+.match-row-marks span[data-kind] { padding-inline: 0.5rem; border-radius: 999px; color: #fff; font-weight: 400; }
 .match-row-marks span[data-kind='multikill'] { background: #c2364a; }
 .match-row-marks span[data-kind='mvp'] { background: #9a6b12; }
 .match-row-marks span[data-kind='ace'] { background: #6d55c9; }
@@ -5953,6 +5967,65 @@ html[data-champ-select=""] .title-bar::after {
 .match-row-person > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .match-row-person .match-champion { width: 1.125rem; height: 1.125rem; border-radius: 0.1875rem; }
 .match-row-items > :last-child { margin-inline-start: 0.25rem; }
+/* 일반 경기의 5인 팀 목록 높이 안에 아레나 팀 6줄을 배치한다. */
+.match-row-arena-teams {
+  --regular-roster-height: 5.875rem;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: 0.875rem;
+  align-content: center;
+  gap: 0.0625rem;
+  min-block-size: var(--regular-roster-height);
+  font-size: 0.6875rem;
+}
+.match-row-arena-teams ul {
+  grid-template-columns: 1.25rem repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 0.1875rem;
+  line-height: 0.875rem;
+  border-radius: 0.1875rem;
+}
+.match-row-arena-teams ul[data-own-team] {
+  background: color-mix(in srgb, var(--result-color) 20%, var(--result-bg));
+}
+.match-row-arena-rank {
+  border-radius: 0.1875rem;
+  background: rgb(0 0 0 / 0.25);
+  text-align: center;
+  font-weight: 600;
+}
+.match-row-arena-teams .match-row-person { gap: 0.1875rem; }
+.match-row-arena-teams .match-champion { width: 0.8125rem; height: 0.8125rem; }
+.match-row-meta .match-row-place { justify-self: start; padding: 0.125rem 0.5rem; border-radius: 0.375rem; color: #0f141f; background: var(--result-color); font-weight: 700; }
+.match-row-arena-team { display: flex; align-items: center; gap: 0.25rem; }
+.match-row-arena-team img { width: 1.25rem; height: 1.25rem; }
+.match-row-arena-augments {
+  --augment-size: 1.4375rem;
+  display: grid;
+  flex: 0 0 3.0625rem;
+  grid-template-columns: repeat(2, var(--augment-size));
+  justify-content: center;
+  gap: 0.125rem;
+}
+.match-row-arena-augments[data-six-slots] { --augment-size: 0.9375rem; }
+.match-row-arena-augment {
+  display: grid;
+  place-items: center;
+  width: var(--augment-size);
+  height: var(--augment-size);
+  border-radius: 0.1875rem;
+  background: var(--app-background);
+}
+.match-row-arena-augment img { width: 100%; height: 100%; object-fit: contain; }
+.match-row-arena-augment > span { color: var(--muted); font-size: 0.6875rem; }
+.match-row-detail-augments {
+  --augment-size: 1.3125rem;
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(3, var(--augment-size));
+  gap: 0.125rem;
+}
+.match-row-detail-augments .match-row-arena-augment { overflow: hidden; border-radius: 50%; }
+
 .match-row-detail-fold {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -5983,6 +6056,7 @@ html[data-champ-select=""] .title-bar::after {
 .match-row-detail-table[data-win='true'] { --team-color: var(--accent); }
 .match-row-detail-table[data-win='false'] { --team-color: var(--match-loss); }
 .match-row-detail-team { display: flex; align-items: center; gap: 0.375rem; white-space: nowrap; }
+.match-row-detail-team img { width: 1.25rem; height: 1.25rem; }
 .match-row-detail-team strong {
   padding: 0.125rem 0.5rem;
   border-radius: 0.375rem;
@@ -6033,10 +6107,29 @@ html[data-champ-select=""] .title-bar::after {
 }
 .match-row-detail-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--team-color); }
 .match-row-detail-table + .match-row-detail-table thead th { border-block-start: 1px solid var(--border); }
+/* 남는 폭이 이름 칸에만 몰리지 않게 다른 열에 나눈다. 아레나(CS 열 없음)는 창 폭 약 850px부터, 협곡은 열이 많아 더 넓을 때만. */
+@container (min-width: 50rem) {
+  .match-row-detail-table:not(:has(.match-row-detail-cs)) .match-row-detail-kda { width: 11%; }
+  .match-row-detail-table:not(:has(.match-row-detail-cs)) .match-row-detail-damage { width: 14%; }
+  .match-row-detail-table:not(:has(.match-row-detail-cs)) .match-row-detail-taken { width: 11%; }
+  .match-row-detail-table:not(:has(.match-row-detail-cs)) .match-row-detail-gold { width: 10%; }
+  .match-row-detail-table:not(:has(.match-row-detail-cs)) .match-row-detail-items { width: 13rem; }
+  .match-row-detail-bar { max-width: 7rem; margin-inline: auto; }
+}
+@container (min-width: 64rem) {
+  .match-row-detail-table:has(.match-row-detail-cs) .match-row-detail-rank { width: 6%; }
+  .match-row-detail-table:has(.match-row-detail-cs) .match-row-detail-kda { width: 10%; }
+  .match-row-detail-table:has(.match-row-detail-cs) .match-row-detail-damage { width: 11%; }
+  .match-row-detail-table:has(.match-row-detail-cs) :is(.match-row-detail-taken, .match-row-detail-gold) { width: 8%; }
+  .match-row-detail-table:has(.match-row-detail-cs) .match-row-detail-cs { width: 6%; }
+  .match-row-detail-table:has(.match-row-detail-cs) .match-row-detail-wards { width: 7%; }
+  .match-row-detail-table:has(.match-row-detail-cs) .match-row-detail-items { width: 20%; }
+}
 .match-results:has(.match-row-game) { container-type: inline-size; }
 @container (max-width: 47rem) {
   .match-row-overview { grid-template-columns: minmax(4.5rem, auto) minmax(0, 1fr) 1.75rem; gap: 0.625rem; }
   .match-row-teams { grid-column: 1 / -2; border-top: 1px solid var(--border); padding-top: 0.5rem; }
+  .match-row-arena-teams { min-block-size: calc(var(--regular-roster-height) + 0.5rem + 1px); }
   .match-row-toggle { grid-row: 1 / span 2; }
   .match-row-detail-table :is(.match-row-detail-taken, .match-row-detail-wards) { display: none; }
 }
@@ -6057,6 +6150,7 @@ html[data-champ-select=""] .title-bar::after {
   .match-row-detail-bar { max-width: 6rem; margin-inline: auto; }
   .match-row-build { grid-template-columns: minmax(0, 1fr); }
   .match-row-extra { grid-column: 1; grid-row: auto; padding-inline-start: 0; border: 0; }
+  [data-arena] .match-row-gear { flex-wrap: wrap; min-block-size: 1.625rem; }
 }
 @container (max-width: 19rem) {
   .match-row-overview { grid-template-columns: minmax(0, 1fr) 1.75rem; padding-inline-start: 0.625rem; }
@@ -6064,6 +6158,11 @@ html[data-champ-select=""] .title-bar::after {
   .match-row-toggle { grid-row: 1 / span 3; }
   .match-row-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.375rem; }
   .match-row-meta hr { display: none; }
+  [data-arena] .match-row-items .match-asset {
+    --arena-item-size: clamp(1rem, (100cqi - 4.5rem) / 7, 1.625rem);
+    width: var(--arena-item-size);
+    height: var(--arena-item-size);
+  }
   .match-row-detail-items .match-asset { width: 1rem; height: 1rem; }
 }
 
@@ -6377,3 +6476,458 @@ html[data-champ-select=""] .title-bar::after {
 .home-search .home-go { transition: opacity var(--select-motion); }
 .home-search .home-go:not(:disabled):hover { filter: none; opacity: 0.8; }
 .home-search:hover { border-color: #ffffff1f; }
+
+.app:has(> .ingame-info) { height: calc(100dvh - var(--title-bar-height)); padding-block: 0.75rem 1.25rem; }
+
+/* 남는 높이는 플레이어 줄이 똑같이 나눠 가져 아래 여백이 위와 같다. */
+.app > .ingame-info { flex: 1 0 auto; grid-template-rows: auto 1fr; }
+.ingame-info .ingame-roster { grid-template-rows: auto; grid-auto-rows: 1fr; }
+.ingame-roster section { display: grid; }
+
+.ingame-info {
+  --ingame-columns: minmax(0, 1fr) 19rem minmax(0, 1fr);
+  --ingame-gap: 0.5rem;
+  width: 100%;
+  max-width: 87.5rem;
+  margin-inline: auto;
+  display: grid;
+  gap: var(--ingame-gap);
+  color: #e9ecf1;
+  font-variant-numeric: tabular-nums;
+}
+
+.ingame-grid {
+  display: grid;
+  grid-template-columns: var(--ingame-columns);
+  gap: var(--ingame-gap);
+}
+
+.ingame-grid > .ingame-blue { grid-column: 1; }
+.ingame-grid > .ingame-red { grid-column: 3; }
+.ingame-blue { --team-color: #9ecbff; --team-surface: #192334; }
+.ingame-red { --team-color: #f0acb6; --team-surface: #252130; }
+
+.ingame-team-header {
+  min-width: 0;
+  display: grid;
+  align-content: center;
+  gap: 0.375rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.75rem;
+}
+
+/* 팀 색을 은은하게 깐다 */
+.ingame-team-header.ingame-blue { background: rgb(33 156 224 / 0.18); }
+.ingame-team-header.ingame-red { background: rgb(215 39 25 / 0.18); }
+
+.ingame-team-header h2,
+.ingame-team-details {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+  margin: 0;
+}
+
+/* 피해 비율 막대는 맨 아래에서 팀 칸 전체 폭을 쓴다. */
+.ingame-team-details,
+.ingame-red .ingame-team-details { flex-direction: column; align-items: stretch; }
+
+.ingame-team-header h2 { justify-content: space-between; font-size: 0.9375rem; color: var(--team-color); }
+/* 팀 이름은 바깥쪽, 색은 파워 그래프와 같게 */
+.ingame-team-name { font-size: 1.25rem; white-space: nowrap; }
+.ingame-blue .ingame-team-name { color: #219ce0; }
+.ingame-red .ingame-team-name { color: #ff5a4d; }
+.ingame-red h2,
+.ingame-red .ingame-bans,
+.ingame-red .ingame-damage-bar,
+.ingame-red .ingame-damage-labels { flex-direction: row-reverse; }
+
+/* 승률은 밴 옆, 평균 티어와 피해 막대 사이 가운데에 둔다. 가운데 줄 높이는 고정해 팀 칸 높이를 유지한다. */
+.ingame-team-header { grid-template-columns: 1fr auto; grid-template-rows: auto 3.875rem auto; }
+.ingame-team-header.ingame-red { grid-template-columns: auto 1fr; }
+/* 제목 줄이 같은 열을 써서 승률 칸이 평균 티어 글자 가운데 아래에 온다. */
+.ingame-team-header h2 { grid-area: 1 / 1 / 2 / -1; display: grid; grid-template-columns: subgrid; }
+.ingame-team-header .ingame-team-name { grid-area: 1 / 1; justify-self: start; }
+.ingame-team-header .ingame-average { grid-area: 1 / 2; justify-self: end; }
+.ingame-team-header.ingame-red .ingame-team-name { grid-column: 2; justify-self: end; }
+.ingame-team-header.ingame-red .ingame-average { grid-column: 1; justify-self: start; }
+.ingame-team-header .ingame-team-details { display: contents; }
+.ingame-team-header .ingame-bans { grid-area: 2 / 1; align-self: end; }
+.ingame-team-header .ingame-damage { grid-area: 3 / 1 / 4 / -1; margin-top: 0.25rem; }
+.ingame-team-header.ingame-red .ingame-bans { grid-column: 2; }
+.ingame-team-header.ingame-red .ingame-prediction { grid-column: 1; }
+
+.ingame-prediction {
+  grid-area: 2 / 2;
+  align-self: center;
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 5.5rem;
+  height: 2.875rem;
+  padding: 0 0.625rem;
+  border-radius: 0.5rem;
+  line-height: 1;
+}
+
+/* 승률 칸은 팀 색으로 꽉 채운다 */
+.ingame-blue .ingame-prediction { background: #1b7fbc; }
+.ingame-red .ingame-prediction { background: #c42b20; }
+.ingame-prediction strong { color: #fff; font-size: 2rem; font-weight: 400; font-variant-numeric: tabular-nums; }
+.ingame-prediction small { margin-left: 0.0625rem; font-size: 1rem; opacity: 0.8; }
+
+.ingame-average,
+.ingame-bans {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.ingame-average b { color: #e3e7ee; font-weight: 700; }
+/* 티어 배지 색은 lol.ps 값 그대로 */
+.ingame-tier-badge[data-tier] { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 1.75rem; height: 1.125rem; padding: 0 0.25rem; border-radius: 4px; background: #dbdbdc; color: #fff; font-size: 0.75rem; font-weight: 400; line-height: 1; white-space: nowrap; }
+.ingame-tier-badge[data-tier='UNRANKED'] { color: #4a4f59; }
+.ingame-tier-badge[data-tier='IRON'] { background: #c7d0d4; color: #fff; }
+.ingame-tier-badge[data-tier='BRONZE'] { background: #d3be95; color: #fff; }
+.ingame-tier-badge[data-tier='SILVER'] { background: #9eadc2; color: #fff; }
+.ingame-tier-badge[data-tier='GOLD'] { background: #fab519; color: #fff; }
+.ingame-tier-badge[data-tier='PLATINUM'] { background: #39aeb6; color: #fff; }
+.ingame-tier-badge[data-tier='EMERALD'] { background: #25ab6b; color: #fff; }
+.ingame-tier-badge[data-tier='DIAMOND'] { background: #3254ce; color: #fff; }
+.ingame-tier-badge[data-tier='MASTER'] { background: #843cff; color: #fff; }
+.ingame-tier-badge[data-tier='GRANDMASTER'] { background: #eb5757; color: #fff; }
+.ingame-tier-badge[data-tier='CHALLENGER'] { background: #f2d516; color: #3a3000; }
+.ingame-ban-label { margin-inline: 0.25rem; font-size: 0.6875rem; font-weight: 400; order: 1; align-self: flex-end; line-height: 1; }
+
+.ingame-ban {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  overflow: hidden;
+  border: 1px solid #2a3549;
+  border-radius: 50%;
+  background: #0f141f;
+}
+
+.ingame-ban .match-champion {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  transform: scale(1.15);
+  filter: grayscale(0.35) brightness(0.9);
+}
+
+.ingame-ban::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, transparent calc(50% - 0.5px), #c3cddc99 calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+  pointer-events: none;
+}
+
+.ingame-damage {
+  min-width: 0;
+}
+
+.ingame-damage-bar {
+  display: flex;
+  overflow: hidden;
+  height: 0.375rem;
+  border-radius: 0.1875rem;
+  background: #0f141f;
+}
+
+.ingame-damage-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.375rem;
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: 0.6875rem;
+  white-space: nowrap;
+}
+
+.ingame-damage [data-damage='ap'] { --damage-color: #926ad9; }
+.ingame-damage [data-damage='ad'] { --damage-color: #c17e1a; }
+.ingame-damage [data-damage='trueDamage'] { --damage-color: #d9dee8; }
+.ingame-damage-bar span { background: var(--damage-color); }
+.ingame-damage-labels b { color: var(--damage-color); font-weight: 400; }
+
+.ingame-roster { display: grid; }
+.ingame-column-headings { margin-bottom: 0.25rem; }
+.ingame-column-headings .ingame-matchup { padding-inline: 0.25rem; }
+.ingame-roster section {
+  background: #192030;
+  border: solid #212937;
+  border-width: 0 1px 1px;
+}
+.ingame-roster section:nth-of-type(even) { background: #131925; }
+.ingame-roster section:first-of-type { border-top-width: 1px; border-radius: 0.75rem 0.75rem 0 0; }
+.ingame-roster section:last-of-type { border-radius: 0 0 0.75rem 0.75rem; }
+.ingame-row { min-height: 6rem; }
+.ingame-row .ingame-matchup {
+  margin-block: 0.3125rem;
+  padding-inline: 0.25rem;
+}
+
+.ingame-team-power,
+.ingame-matchup {
+  grid-column: 2;
+  min-width: 0;
+  text-align: center;
+}
+
+.ingame-team-power {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding-block: 0.25rem;
+}
+
+/* 흐름에서 빼서 그래프 위치가 밀리지 않게 한다. */
+.ingame-game-line {
+  position: absolute;
+  top: 0.125rem;
+  inset-inline: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.ingame-live { padding: 0.1875rem 0.375rem; border-radius: 0.1875rem; background: #e84057; color: #fff; font-weight: 700; }
+.ingame-started { color: #ff4664; font-weight: 400; }
+.ingame-queue { color: #c9ced8; font-weight: 400; }
+.ingame-map { color: var(--muted); }
+.ingame-queue + .ingame-map { border-left: 1px solid color-mix(in srgb, var(--muted) 45%, transparent); padding-left: 0.5rem; }
+
+.ingame-column-headings h2 { margin: 0; color: var(--muted); font-size: 0.8125rem; font-weight: 400; }
+
+.ingame-graph { position: relative; width: 100%; max-width: 11.5rem; margin-inline: auto; }
+/* 줄 높이는 그래프가 정한다. 창 높이 760px에서 스크롤이 안 생기게 줄인다. */
+.ingame-row .ingame-graph { max-width: 10.5rem; }
+.ingame-graph-hit { position: absolute; top: 0; bottom: 0; }
+.ingame-graph-hit-area { display: block; width: 100%; height: 100%; }
+.counter-tooltip.ingame-graph-tooltip { min-width: 8.5rem; font-variant-numeric: tabular-nums; }
+.ingame-graph-tooltip .counter-tooltip-heading {
+  padding-bottom: 0.3125rem;
+  border-bottom: 0.0625rem solid var(--border);
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.ingame-graph-value > span::before {
+  content: '';
+  display: inline-block;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  margin-right: 0.375rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+.counter-tooltip-stat.ingame-graph-value > span { color: #e9ecf1; white-space: nowrap; }
+.counter-tooltip-stat.ingame-graph-value > span::before { background: #219ce0; }
+.counter-tooltip-stat.ingame-graph-value-red > span::before { background: #d72719; }
+.ingame-graph-value-blue strong { color: #219ce0; }
+.ingame-graph-value-red strong { color: #ff5a4d; }
+
+.ingame-power-graph {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-size: 7.5px;
+  font-weight: 400;
+}
+
+.ingame-graph-baseline { stroke: #6a6e7a; vector-effect: non-scaling-stroke; }
+.ingame-graph-gridline { stroke: #2a3549; vector-effect: non-scaling-stroke; }
+.ingame-power-graph text { fill: #c4c4c4; }
+.ingame-graph-line { fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.ingame-graph-blue { stroke: #219ce0; }
+.ingame-graph-red { stroke: #d72719; }
+.ingame-graph-dot.ingame-graph-blue { fill: #219ce0; stroke: none; }
+.ingame-graph-dot.ingame-graph-red { fill: #d72719; stroke: none; }
+
+.ingame-matchup {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr) 3.5rem;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.ingame-column-headings span { color: var(--muted); font-size: 0.75rem; font-weight: 400; white-space: nowrap; }
+.ingame-score { display: grid; gap: 0.125rem; }
+.ingame-score strong { font-size: 1.3125rem; font-weight: 400; }
+.ingame-score strong[data-higher='true'] { color: #82d9a6; }
+
+.ingame-player {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-rows: auto auto;
+  grid-template-areas: 'info champ loadout portrait' 'history history history record';
+  align-content: center;
+  align-items: center;
+  gap: 0.25rem 0.375rem;
+  min-width: 0;
+  padding: 0.375rem 0.75rem;
+}
+
+.ingame-player.ingame-red {
+  grid-template-columns: auto auto auto minmax(0, 1fr);
+  grid-template-areas: 'portrait loadout champ info' 'record history history history';
+  text-align: right;
+}
+
+.ingame-player-info {
+  grid-area: info;
+  display: grid;
+  align-content: center;
+  gap: 0.1875rem;
+  min-width: 0;
+}
+
+.ingame-rank {
+  display: flex;
+  align-items: center;
+  gap: 0.3125rem;
+  min-width: 0;
+}
+
+.ingame-red .ingame-rank { flex-direction: row-reverse; }
+
+.ingame-identity { display: grid; grid-template-columns: 1.75rem 0.875rem minmax(0, 1fr); align-items: center; gap: 0.1875rem 0.3125rem; min-width: 0; }
+.ingame-identity > .ingame-tier-badge { grid-area: 1 / 1; justify-self: start; width: 1.75rem; }
+.ingame-identity > .ingame-name { grid-area: 1 / 2 / 2 / 4; }
+.ingame-identity > .ingame-lp { grid-area: 2 / 1 / 3 / 3; justify-self: start; }
+.ingame-identity > .ingame-season { grid-area: 2 / 3; }
+.ingame-red .ingame-identity { grid-template-columns: minmax(0, 1fr) 0.875rem 1.75rem; }
+.ingame-red .ingame-identity > .ingame-tier-badge { grid-column: 3; justify-self: end; }
+.ingame-red .ingame-identity > .ingame-lp { grid-column: 2 / 4; justify-self: end; }
+.ingame-red .ingame-identity > .ingame-name { grid-column: 1 / 3; }
+.ingame-red .ingame-identity > .ingame-season { grid-column: 1; }
+.ingame-season { overflow: hidden; color: var(--muted); font-size: 0.8125rem; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.ingame-season b { color: inherit; font-weight: 400; }
+.ingame-lp { color: var(--muted); font-size: 0.8125rem; line-height: 1.25; white-space: nowrap; }
+
+.ingame-name { display: block; min-width: 0; font-size: 0.9375rem; }
+.ingame-name strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ingame-name [data-self='true'] { color: #00b0ff; }
+.ingame-name.is-link { cursor: pointer; }
+.ingame-name.is-link:hover strong, .ingame-name.is-link:focus-visible strong { text-decoration: underline; }
+.ingame-rank, .ingame-stats { color: var(--muted); font-size: 0.8125rem; }
+.ingame-rank { min-height: 1rem; }
+.ingame-stats b { color: #e9ecf1; font-weight: 400; }
+.ingame-rank { flex-wrap: wrap; row-gap: 0.125rem; }
+.ingame-stats { grid-area: champ; font-size: 0.875rem; display: grid; justify-items: end; gap: 0.125rem; line-height: 1.25; white-space: nowrap; }
+.ingame-red .ingame-stats { justify-items: start; }
+/* KDA는 가운데 그래프 쪽, 승률은 바깥쪽 */
+.ingame-kda { display: flex; flex-direction: row-reverse; gap: 0.625rem; }
+.ingame-red .ingame-kda { flex-direction: row; }
+/* 전적검색(모스트) 색: 승률은 60% 이상, KDA는 3 이상 */
+.ingame-kda b { color: inherit; }
+.ingame-kda[data-hot='true'] b { color: var(--match-loss); }
+.ingame-kda [data-tier='3'] { color: #4fd18b; }
+.ingame-kda [data-tier='4'] { color: var(--accent); }
+.ingame-kda [data-tier='5'] { color: #ff9f43; }
+.ingame-main-lane {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1rem;
+  height: 1rem;
+  color: var(--muted);
+}
+.ingame-main-lane .lane-icon { width: 1rem; height: 1rem; }
+.ingame-tags { display: flex; flex-wrap: wrap; gap: 0.25rem; min-width: 0; }
+.ingame-red .ingame-tags { justify-content: flex-end; }
+.ingame-tag {
+  padding-inline: 0.25rem;
+  border-radius: 0.3125rem;
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  white-space: nowrap;
+  cursor: default;
+}
+.ingame-tag.is-win { background: rgb(31 224 138 / 0.2); color: #1fe08a; }
+.ingame-tag.is-loss { background: rgb(255 70 100 / 0.2); color: #ff4664; }
+.ingame-tag.is-good { background: rgb(0 176 255 / 0.2); color: #00b0ff; }
+
+.ingame-history {
+  grid-area: history;
+  align-self: end;
+  justify-content: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.375rem;
+}
+.ingame-red .ingame-history { flex-direction: row-reverse; }
+
+.ingame-history-icons { display: flex; flex-direction: row-reverse; gap: 0.15rem; }
+.ingame-red .ingame-history-icons { flex-direction: row; }
+
+.ingame-result { display: block; position: relative; }
+.ingame-result::after { content: ""; position: absolute; bottom: -5px; left: 15%; width: 70%; height: 3px; border-radius: 999px; }
+.ingame-result.is-win::after { background: #1fe08a; }
+.ingame-result.is-loss::after { background: #ff4664; }
+.ingame-result:nth-last-child(3) { opacity: 0.7; }
+.ingame-result:nth-last-child(2) { opacity: 0.45; }
+.ingame-result:nth-last-child(1) { opacity: 0.25; }
+.ingame-result .match-champion { width: 1.1rem; height: 1.1rem; border-radius: 0; }
+.ingame-loadout { grid-area: loadout; display: flex; flex-direction: row-reverse; gap: 0.25rem; }
+.ingame-red .ingame-loadout { flex-direction: row; }
+.ingame-spells, .ingame-runes { display: flex; flex-direction: column; gap: 0.25rem; }
+.ingame-loadout .match-asset { width: 1.375rem; height: 1.375rem; }
+.ingame-runes .match-asset { border-radius: 50%; }
+.ingame-runes .match-asset + .match-asset { padding: 0.1875rem; background: transparent; }
+
+.ingame-champion { display: contents; }
+.ingame-record { display: flex; gap: 0.25rem; font-size: 0.75rem; line-height: 1; white-space: nowrap; grid-area: record; justify-self: center; align-self: end; }
+.ingame-record .is-win { color: #1fe08a; }
+.ingame-record .is-loss { color: #ff4664; }
+
+.ingame-portrait {
+  grid-area: portrait;
+  display: block;
+  width: 3.5rem;
+  height: 3.5rem;
+  border: 1px solid #2a3549;
+  border-radius: 50%;
+  background: var(--team-surface);
+  /* 원본 아이콘 가장자리의 어두운 테두리를 잘라 원을 채운다 */
+  object-view-box: inset(7%);
+}
+
+.ingame-info :is(b, strong, h2) { font-weight: 400; }
+.ingame-info :is(.ingame-ban, .ingame-name, .ingame-tag, .match-asset):focus-visible {
+  outline: 2px solid #00b0ff;
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+
+@media (max-width: 67.5rem) {
+  .ingame-player {
+    grid-template-areas: 'info champ loadout portrait' 'info champ loadout record' 'history history history history';
+  }
+  .ingame-player.ingame-red {
+    grid-template-areas: 'portrait loadout champ info' 'record loadout champ info' 'history history history history';
+  }
+}
+
+@media (max-width: 55rem) {
+  .ingame-info { --ingame-columns: minmax(0, 1fr); }
+  .ingame-grid > :is(.ingame-blue, .ingame-red, .ingame-matchup, .ingame-team-power) { grid-column: 1; }
+  .ingame-matchup { width: min(100%, 18.5rem); justify-self: center; }
+}
+

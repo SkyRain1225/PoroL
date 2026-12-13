@@ -294,7 +294,7 @@ function selectSecondaryRune(chosen: number[], row: readonly number[], id: numbe
 
 type RuneEdits = { primary?: number[]; secondary?: number[]; shardChoice?: number | number[] };
 
-let runeApplySeq = 0;
+let runeApplySeq = Date.now();
 // 상단바로 돌아온 화면은 이번 픽에서 이미 보낸 룬을 덮어쓰지 않는다.
 let runeSent = false;
 let runeSkipNext = false;
@@ -833,7 +833,7 @@ function ChampionBuildScreen({ api, selection, lanes, tier, version, onBack, lcu
   );
   return (
     <>
-    <TitleBar onHome={onBack} onBack={onBack} crumbs={[{ label: '소환사의 협곡', onClick: onBack }, name]} />
+    <TitleBar onBack={onBack} crumbs={[{ label: '소환사의 협곡', onClick: onBack }, name]} />
     {showSkeleton && <p className="build-sr-only" role="status">빌드를 불러오는 중입니다…</p>}
     <main className="app build-screen rift-screen" aria-labelledby="build-heading" aria-busy={!current || undefined}>
       {lcuApply?.spell && <SpellApplication championId={championId} spellIds={spellRows?.[0]?.ids} options={lcuApply.spell} />}

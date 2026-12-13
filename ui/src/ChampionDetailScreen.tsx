@@ -68,7 +68,7 @@ export function ChampionDetailScreen({
 
   return (
     <>
-      <TitleBar onHome={onHome} onBack={onBack} crumbs={[{ label: modeLabel, onClick: onHome }, name]} />
+      <TitleBar onBack={onBack} crumbs={[{ label: modeLabel, onClick: onHome }, name]} />
       {loading && <p className="build-sr-only" role="status">상세 정보를 불러오는 중입니다…</p>}
       <main className={layout === 'rift' ? 'app build-screen rift-screen' : 'app build-screen'} aria-labelledby={headingId} aria-busy={loading || undefined}>
         {layout === 'rift' ? (

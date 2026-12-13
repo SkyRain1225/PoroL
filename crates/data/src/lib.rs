@@ -4,6 +4,7 @@ pub mod blitz_arena;
 pub mod counters;
 pub mod lolps;
 pub mod lolps_build;
+pub mod lolps_ingame;
 pub mod lolps_mayhem;
 pub mod lolps_suggest;
 pub mod lolps_synergy;

@@ -3,6 +3,8 @@ target/
 node_modules/
 dist/
 .codex-runs/
+# 실제 소환사 이름이 든 인게임 테스트 데이터
+*.local.json
 /STATE.md
 /HANDOVER.md
 /mocks/

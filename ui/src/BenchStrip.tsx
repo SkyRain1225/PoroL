@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { arenaPercent, ArenaTierBadge, AugmentTooltip } from './Arena';
+import { ArenaTierBadge, AugmentTooltip } from './Arena';
 import type { GameData, MayhemChampionRow, ModeChampion } from './api/tierApi';
 import { portraitUrl, recoverPortrait } from './portrait';
 import type { LcuBench } from './useLcuChampSelect';
@@ -101,7 +101,6 @@ export function BenchStrip({ bench, aramChampions, mayhemChampions, gameData, sw
           const mayhem = bench.mode === 'mayhem' ? mayhemChampions?.find(row => row.championId === championId) : undefined;
           const name = (aram ?? mayhem)?.name || gameData?.champions[championId]?.name || `챔피언 ${championId}`;
           const tier = (aram ?? mayhem)?.tier;
-          const winRate = aram?.win_rate;
           return (
             <AugmentTooltip key={championId} text={name} anchorClassName="bench-slot" tooltipClassName="arena-tooltip bench-tooltip"
               button={{
@@ -115,7 +114,6 @@ export function BenchStrip({ bench, aramChampions, mayhemChampions, gameData, sw
                   onError={recoverPortrait} />
                 {tier != null && <ArenaTierBadge tier={tier} />}
               </span>
-              {winRate != null && <span className="bench-win-rate">{arenaPercent.format(winRate)}</span>}
             </AugmentTooltip>
           );
         })}

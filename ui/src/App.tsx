@@ -19,8 +19,10 @@ import type { TierMode } from './Sidebar';
 import { Skeleton, TierSkeleton } from './Skeleton';
 import { Home } from './Home';
 import { MatchSearch } from './MatchSearch';
+import { useInGameSnapshot } from './useInGameSnapshot';
+import { InGameInfo } from './InGameInfo';
 import type { RiotId } from './api/matchSearchApi';
-import { GoHomeContext, TitleBar } from './TitleBar';
+import { RefreshContext, TitleBar } from './TitleBar';
 import { TeamBuilder } from './TeamBuilder';
 import bottomIcon from './assets/lanes/bottom.svg';
 import jungleIcon from './assets/lanes/jungle.svg';
@@ -640,13 +642,19 @@ export function App({
   }>({ selection: null, trail: [] });
   const [mayhemSelection, setMayhemSelection] = useState<MayhemChampionRow | null>(null);
   const [augmentList, setAugmentList] = useState(false);
-  const [sidebarPage, setSidebarPage] = useState<'tiers' | 'home' | 'settings' | 'team' | 'live' | 'matchSearch'>('home');
+  const [sidebarPage, setSidebarPage] = useState<'tiers' | 'home' | 'settings' | 'team' | 'live' | 'matchSearch' | 'ingame'>('home');
+  const ingameOpen = sidebarPage === 'ingame';
+  const [gameTarget, setGameTarget] = useState<RiotId | null>(null);
+  const ingameOpenRef = useRef(false);
+  useLayoutEffect(() => { ingameOpenRef.current = ingameOpen; }, [ingameOpen]);
   const [searchedRiotId, setSearchedRiotId] = useState<RiotId>();
   // 전적 검색에서 닉네임을 눌러 건너간 경로. 뒤로 가기는 하나씩 되돌아간다.
   const [searchTrail, setSearchTrail] = useState<RiotId[]>([]);
+  // 전적 검색에 들어온 화면. 경로가 비면 여기로 돌아간다.
+  const [searchOrigin, setSearchOrigin] = useState<'home' | 'ingame'>('home');
   const searchBackRef = useRef<() => void>(() => {});
   searchBackRef.current = () => {
-    if (searchTrail.length === 0) { openPage('home'); return; }
+    if (searchTrail.length === 0) { openPage(searchOrigin); return; }
     setSearchedRiotId(searchTrail[searchTrail.length - 1]);
     setSearchTrail(trail => trail.slice(0, -1));
   };
@@ -866,7 +874,7 @@ export function App({
     mainTop: number;
   }>();
   // 게임 중 상단바로 돌아갈 마지막 픽. 자동 적용에는 쓰지 않는다.
-  const gamePick = useRef<LcuPick>();
+  const gamePick = useRef<LcuPick | undefined>(undefined);
   const receivePick = useCallback((pick: LcuPick) => {
     if (activeLcuPick.current && canAutoApply) {
       cancelAutoItem();
@@ -961,6 +969,10 @@ export function App({
   const versionsRequest = useRef<{ api: TierApi; promise: Promise<PatchVersion[]> }>();
   const retryVersions = useRef<() => void>();
   const version = selectedVersion ?? (versions ? versions[0]?.id ?? null : snapshot?.version ?? null);
+  const ownGame = useInGameSnapshot(inGame, null);
+  const profileGame = useInGameSnapshot(ingameOpen && gameTarget !== null, gameTarget);
+  const shownGame = gameTarget ? profileGame : ownGame;
+  const ownGameLoaded = inGame && ownGame.state.status === 'ready';
   useInGameSkillOrder(canAutoApply && inGame, { api, riftLane, tier, version, modeQueries });
   const patchListFailed = versions === null && patchFailure === api;
   const list = useLolpsList(api, mode === 'rift', versions !== null,
@@ -1039,11 +1051,17 @@ export function App({
 
   const closeBuild = useCallback(() => setBuildSelection(null), []);
 
+  function openInGame(target: RiotId | null) {
+    setGameTarget(target);
+    openPage('ingame');
+  }
+
   function openTeam() {
     openPage('team');
   }
 
-  function openPage(page: 'home' | 'team' | 'live' | 'matchSearch') {
+  function openPage(page: 'home' | 'team' | 'live' | 'matchSearch' | 'ingame') {
+    ingameOpenRef.current = page === 'ingame';
     clearPendingPick();
     returnPosition.current = undefined;
     setBuildSelection(null);
@@ -1111,7 +1129,7 @@ export function App({
     setPendingPick(null);
   }, [pendingPick, entries, gameData, riftLane, mayhemList, loadedList, opggMode]);
 
-  const needsGameData = mode !== 'rift' || (buildSelection !== null && !buildSelection.name) || (champSelecting && !!bench);
+  const needsGameData = ingameOpen || mode !== 'rift' || (buildSelection !== null && !buildSelection.name) || (champSelecting && !!bench);
   const buildName = buildSelection && (buildSelection.name
     ?? gameData?.champions[buildSelection.championId]?.name
     ?? entries?.find(row => row.championId === buildSelection.championId)?.name);
@@ -1186,7 +1204,7 @@ export function App({
     filters={modeFilters} modeTabs={mode === 'aram' ? aramPicker : undefined} onAugmentsChange={changeAugmentList}
     panelRef={panelRef} onOpen={openArenaChampion} />;
 
-  const shownBench = champSelecting ? bench : null;
+  const shownBench = champSelecting && !ingameOpen ? bench : null;
 
   const canReturnToPick = (champSelecting && activeLcuPick.current !== undefined)
     || (inGame && gamePick.current !== undefined);
@@ -1200,7 +1218,7 @@ export function App({
   // 게임 중 "다시 감지": 빌드를 보여주기만 하고 룬·스펠·아이템은 적용하지 않는다.
   function openGamePick(pick: LcuPick) {
     gamePick.current = pick;
-    returnToPick();
+    if (!ingameOpenRef.current) returnToPick();
   }
 
   // receivePick과 달리 자동 적용을 취소·초기화하지 않고 화면만 되돌린다.
@@ -1220,15 +1238,23 @@ export function App({
     setPendingPick(pick);
   }
 
+  // 상단바 새로고침: 앱을 다시 켠 것처럼 뒤쪽 상태(오버레이·통계 캐시)를 초기화하고 화면을 새로 불러온다.
+  // 프로세스를 끄지 않는 이유: tauri dev에서는 앱이 꺼지면 화면을 주는 개발 서버도 같이 꺼진다.
+  async function refresh() {
+    setRedetecting(true);
+    if ('__TAURI_INTERNALS__' in window) await invoke('restart_overlays').catch(() => {});
+    window.location.reload();
+  }
+
   return (
     <PickReturnContext.Provider value={{
       go: canReturnToPick ? returnToPick : () => openPage('live'),
       current: viewingPick || sidebarPage === 'live',
       active: canReturnToPick,
     }}>
-    <GoHomeContext.Provider value={sidebarPage === 'home' && !detailOpen ? undefined : () => openPage('home')}>
+    <RefreshContext.Provider value={redetecting ? undefined : refresh}>
     <span className="build-sr-only" role="status">{champSelecting ? '챔피언 선택 중' : ''}</span>
-    {!detailOpen && <TitleBar onBack={sidebarPage === 'matchSearch' ? () => searchBackRef.current() : undefined} crumbs={sidebarPage === 'matchSearch' ? ['홈', '전적 검색'] : sidebarPage === 'home' ? ['홈'] : settingsOpen ? ['설정'] : teamOpen ? ['팀 나누기'] : sidebarPage === 'live' ? ['실시간 픽'] : listCrumbs} />}
+    {!detailOpen && <TitleBar onBack={sidebarPage === 'matchSearch' ? () => searchBackRef.current() : ingameOpen && gameTarget ? () => { setGameTarget(null); openPage('matchSearch'); } : undefined} crumbs={sidebarPage === 'matchSearch' ? [searchOrigin === 'ingame' ? '인게임 정보' : '홈', '전적 검색'] : sidebarPage === 'home' ? ['홈'] : settingsOpen ? ['설정'] : teamOpen ? ['팀 나누기'] : ingameOpen ? (gameTarget ? ['전적 검색', '인게임 정보'] : ['인게임 정보']) : sidebarPage === 'live' ? ['실시간 픽'] : listCrumbs} />}
     {shownBench && (
       <BenchStrip bench={shownBench} aramChampions={shownBench.mode === 'aram' ? benchAramList?.entries : undefined}
         mayhemChampions={mayhemList?.entries} gameData={gameData} swapping={benchSwapping}
@@ -1236,8 +1262,9 @@ export function App({
     )}
     <div className="tier-layout" hidden={detailOpen}>
       {!detailOpen && (
-        <Sidebar mode={mode} aramDisabled={false} home={sidebarPage === 'home' || sidebarPage === 'matchSearch'} onHome={() => openPage('home')}
+        <Sidebar ownGameLoaded={ownGameLoaded} mode={mode} aramDisabled={false} home={sidebarPage === 'home' || (sidebarPage === 'matchSearch' && searchOrigin === 'home')} onHome={() => openPage('home')}
           team={teamOpen} onTeam={openTeam}
+          ingame={ingameOpen || (sidebarPage === 'matchSearch' && searchOrigin === 'ingame')} onInGame={() => openInGame(null)}
           settings={settingsOpen} onSettings={() => { clearPendingPick(); setSidebarPage('settings'); }}
           onModeChange={next => { clearPendingPick(); setSidebarPage('tiers'); setMode(next); }} />
       )}
@@ -1344,7 +1371,7 @@ export function App({
               <div className="settings-row">
                 <div className="settings-text">
                   <span id="overlay-label" className="settings-label">오버레이 사용</span>
-                  <span id="overlay-desc" className="settings-desc">게임 화면에 스킬 추천과 아수라장 증강 티어를 표시합니다.</span>
+                  <span id="overlay-desc" className="settings-desc">게임 화면에 스킬 추천과 아수라장 증강 티어를 표시합니다.<br /><span className="settings-notice">전체 화면에서는 작동하지 않습니다. (테두리 없음·창 모드 사용)</span></span>
                 </div>
                 <button type="button" role="switch" className="settings-switch" aria-checked={overlayEnabled}
                   aria-labelledby="overlay-label" aria-describedby="overlay-desc" onClick={() => setOverlayEnabled(on => !on)}>
@@ -1376,16 +1403,33 @@ export function App({
         </section>}
         <TeamBuilder api={api} active={teamOpen && !detailOpen} />
         {sidebarPage === 'home' && <Home onSearch={(name, tag) => {
+          setSearchOrigin('home');
           setSearchTrail([]);
           setSearchedRiotId({ name, tag });
           openPage('matchSearch');
         }} />}
         {sidebarPage === 'matchSearch' && searchedRiotId && <MatchSearch riotId={searchedRiotId}
-          api={api} gameData={gameData} onBack={() => openPage('home')}
+          onInGame={openInGame}
+          api={api} gameData={gameData} onBack={() => searchBackRef.current()}
           onSearch={(name, tag) => {
             if (searchedRiotId && (searchedRiotId.name !== name || searchedRiotId.tag !== tag)) setSearchTrail(trail => [...trail, searchedRiotId]);
             setSearchedRiotId({ name, tag });
           }} />}
+        {ingameOpen && <InGameInfo state={shownGame.state} onRetry={shownGame.retry} redetecting={redetecting} onRedetect={() => {
+          setRedetecting(true);
+          if (gameTarget) profileGame.retry();
+          else redetect();
+        }} gameData={gameData} onSearch={(name, tag) => {
+          if (gameTarget && searchedRiotId) {
+            setSearchTrail(trail => [...trail, searchedRiotId]);
+          } else {
+            setSearchOrigin('ingame');
+            setSearchTrail([]);
+          }
+          setGameTarget(null);
+          setSearchedRiotId({ name, tag });
+          openPage('matchSearch');
+        }} />}
         {sidebarPage === 'live' && <section className="live-page" aria-label="실시간 픽">
           <img src={waitingEmote} alt="" width={120} height={120} decoding="async"
             onError={({ currentTarget }) => { currentTarget.hidden = true; }} />
@@ -1483,7 +1527,8 @@ export function App({
       </main>
     </div>
     {detailOpen && <div className="detail-layout">
-    <Sidebar mode={mode} aramDisabled={false} onHome={() => openPage('home')} onTeam={openTeam} onSettings={() => {
+    <Sidebar ownGameLoaded={ownGameLoaded} mode={mode} aramDisabled={false} onHome={() => openPage('home')} onTeam={openTeam}
+      onInGame={() => openInGame(null)} onSettings={() => {
       setBuildSelection(null);
       leaveArenaChampion();
       setMayhemSelection(null);
@@ -1498,6 +1543,7 @@ export function App({
     {arenaSelection && <ArenaChampion mode={opggMode} query={effectiveQuery} filters={opggMode === 'arena' || opggMode === 'aram' ? null : modeFilters} api={api} selection={arenaSelection} gameData={gameData} onBack={closeArenaChampion} onHome={leaveArenaChampion} onOpenChampion={openArenaTeammate} champions={modeList.data?.entries}
       onSkillOrder={arenaTrail.length === 0 && detailLcuPick?.mode === opggMode && detailLcuPick.championId === arenaSelection.id ? submitSkillOrder : undefined}
       spellApply={arenaTrail.length === 0 && detailLcuPick?.mode === 'aram' && detailLcuPick.championId === arenaSelection.id ? spellApply : undefined}
+      runeApply={autoRune && canAutoApply && arenaTrail.length === 0 && detailLcuPick?.mode === 'aram' && detailLcuPick.championId === arenaSelection.id && !detailLcuPick.replay}
       itemApply={arenaTrail.length === 0 && detailLcuPick?.mode === opggMode && detailLcuPick.championId === arenaSelection.id ? itemApply : undefined} />}
     {mayhemSelection && <MayhemChampion api={api} selection={mayhemSelection} onBack={closeMayhemChampion}
       onSkillOrder={detailLcuPick?.mode === 'mayhem' && detailLcuPick.championId === mayhemSelection.championId ? submitSkillOrder : undefined}
@@ -1516,7 +1562,7 @@ export function App({
         lanes={lanes} tier={tier} version={version} onBack={closeBuild} />
     )}
     </div>}
-    </GoHomeContext.Provider>
+    </RefreshContext.Provider>
     </PickReturnContext.Provider>
   );
 }

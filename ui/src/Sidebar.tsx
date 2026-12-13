@@ -18,7 +18,8 @@ export const aramIconUrl = aramIcon;
 /** active는 챔프 선택·게임에서 넘어온 픽이 있음. current는 이미 내 픽 빌드를 보는 중. */
 export const PickReturnContext = createContext<{ go: () => void; current: boolean; active: boolean } | null>(null);
 
-export function Sidebar({ mode, aramDisabled, onModeChange, home = false, onHome, team = false, onTeam, settings = false, onSettings }: {
+export function Sidebar({ mode, aramDisabled, onModeChange, home = false, onHome, team = false, onTeam,
+  settings = false, onSettings, ingame = false, ownGameLoaded, onInGame }: {
   mode: TierMode;
   aramDisabled: boolean;
   onModeChange: (mode: TierMode) => void;
@@ -28,6 +29,9 @@ export function Sidebar({ mode, aramDisabled, onModeChange, home = false, onHome
   onTeam: () => void;
   settings?: boolean;
   onSettings: () => void;
+  ingame?: boolean;
+  ownGameLoaded: boolean;
+  onInGame: () => void;
 }) {
   const live = useContext(PickReturnContext);
   return (
@@ -42,7 +46,7 @@ export function Sidebar({ mode, aramDisabled, onModeChange, home = false, onHome
           key={id}
           type="button"
           aria-label={label}
-          aria-pressed={!live?.current && !home && !team && !settings && mode === id}
+          aria-pressed={!live?.current && !home && !team && !settings && !ingame && mode === id}
           disabled={id === 'aram' && aramDisabled}
           onClick={() => onModeChange(id)}
         >
@@ -54,8 +58,17 @@ export function Sidebar({ mode, aramDisabled, onModeChange, home = false, onHome
         <img src={teamIcon} alt="" width={28} height={28} draggable={false} />
         <span className="tier-sidebar-tip" aria-hidden="true">팀 나누기</span>
       </button>
+      <button type="button" className="tier-sidebar-ingame" aria-label="인게임 정보" aria-pressed={ingame} onClick={onInGame}>
+        <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" fill="none" stroke="currentColor"
+          strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="5" width="18" height="12" rx="2" />
+          <path className={ownGameLoaded ? 'is-active' : undefined} d="M12 8v6M7 9h2m-2 4h2m6-4h2m-2 4h2" />
+          <path d="M9 20h6" />
+        </svg>
+        <span className="tier-sidebar-tip" aria-hidden="true">인게임 정보</span>
+      </button>
       {live && (
-        <button type="button" className="tier-sidebar-live" aria-label="실시간 픽" aria-pressed={live.current} onClick={live.go}>
+        <button type="button" className="tier-sidebar-live" aria-label="실시간 픽" aria-pressed={!ingame && live.current} onClick={live.go}>
           <svg viewBox="2 2 20 20" width="28" height="28" aria-hidden="true" fill="none" stroke="currentColor"
             strokeWidth="1.5" strokeLinecap="round">
             <path d="M8.5 8.5a5 5 0 0 0 0 7m7-7a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8m12.8-12.8a9 9 0 0 1 0 12.8" />

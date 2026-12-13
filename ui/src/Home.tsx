@@ -7,6 +7,7 @@ import { openOfficialPatchNotes, tauriTierApi } from './api/tauriTierApi';
 import { tierCacheKey, useCachedTierQuery } from './api/tierCache';
 import type { PatchNoteChange } from './api/tierApi';
 import { portraitUrl, recoverPortrait } from './portrait';
+import { useIcons } from './augmentIcons';
 
 const TABS = [
   { key: 'champions', label: '챔피언' },
@@ -74,40 +75,6 @@ function splitAugments(changes: PatchNoteChange[], aram: boolean) {
   });
 }
 
-const iconMaps =new Map<string, Promise<Map<number, string>>>();
-function loadIcons(file: 'items' | 'cherry-augments', field: string) {
-  let map = iconMaps.get(file);
-  if (!map) {
-    map = (async () => {
-      const response = await fetch(`${GAME_DATA}/v1/${file}.json`);
-      if (!response.ok) throw new Error('아이콘 목록을 불러오지 못했습니다.');
-      const list: Record<string, unknown>[] = await response.json();
-      return new Map(list.flatMap((entry) => {
-        const path = entry[field];
-        return typeof path === 'string' && path.startsWith('/lol-game-data/assets/')
-          ? [[Number(entry.id), `${GAME_DATA}/${path.slice('/lol-game-data/assets/'.length).toLowerCase()}`] as const]
-          : [];
-      }));
-    })().catch(() => {
-      iconMaps.delete(file);
-      return new Map<number, string>();
-    });
-    iconMaps.set(file, map);
-  }
-  return map;
-}
-
-function useIcons(file: 'items' | 'cherry-augments', field: string, enabled: boolean) {
-  const [icons, setIcons] = useState<Map<number, string>>();
-  useEffect(() => {
-    if (!enabled) return;
-    let active = true;
-    void loadIcons(file, field).then((map) => { if (active) setIcons(map); });
-    return () => { active = false; };
-  }, [file, field, enabled]);
-  return icons;
-}
-
 function HomePatchNotes() {
   const id = useId();
   const [tab, setTab] = useState(0);
@@ -121,8 +88,8 @@ function HomePatchNotes() {
   }
   const { data, loading } = useCachedTierQuery(patchNotesKey, loadPatchNotes);
   const officialUrl = officialPatchNotesUrl(data?.officialUrl);
-  const itemIcons = useIcons('items', 'iconPath', true);
-  const augmentIcons = useIcons('cherry-augments', 'augmentSmallIconPath', true);
+  const itemIcons = useIcons('items', true);
+  const augmentIcons = useIcons('cherry-augments', true);
   const officialLink = (
     <a className="home-notes-link" href={officialUrl} target="_blank" rel="noopener noreferrer"
       onClick={useTauri ? (event) => {
@@ -185,8 +152,8 @@ function HomePatchNotes() {
                     <ul className="home-notes-list">
                       {list.map((change, changeIndex) => {
                         const icon = change.entityId == null ? undefined
-                          : key === 'items' ? itemIcons?.get(change.entityId)
-                            : key === 'arenaAram' ? augmentIcons?.get(change.entityId) : undefined;
+                          : key === 'items' ? itemIcons?.get(change.entityId)?.src
+                            : key === 'arenaAram' ? augmentIcons?.get(change.entityId)?.src : undefined;
                         return (
                           <li className="home-note" key={`${change.title}-${changeIndex}`}>
                             <div className="home-note-heading">

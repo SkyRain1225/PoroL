@@ -624,9 +624,12 @@ pub struct OpggPlayer {
     champion_id: u32,
     level: Option<u32>,
     team_key: String,
+    placement: Option<u8>,
+    augments: Vec<u32>,
     position: Option<String>,
     items: [u32; 7],
     spells: Vec<u32>,
+    rune_keystone: Option<u32>,
     rune_primary: Option<u32>,
     rune_secondary: Option<u32>,
     kills: u32,
@@ -714,11 +717,26 @@ struct Summoner {
 #[derive(Default, Deserialize)]
 struct Runes {
     primary_page_id: Option<u32>,
+    primary_rune_id: Option<u32>,
     secondary_page_id: Option<u32>,
 }
 
 #[derive(Deserialize)]
 struct Stats {
+    #[serde(default)]
+    subteam_placement: Option<u8>,
+    #[serde(default)]
+    player_augment1: Option<u32>,
+    #[serde(default)]
+    player_augment2: Option<u32>,
+    #[serde(default)]
+    player_augment3: Option<u32>,
+    #[serde(default)]
+    player_augment4: Option<u32>,
+    #[serde(default)]
+    player_augment5: Option<u32>,
+    #[serde(default)]
+    player_augment6: Option<u32>,
     champion_level: Option<u32>,
     kill: u32,
     death: u32,
@@ -767,9 +785,23 @@ impl From<Participant> for OpggPlayer {
             champion_id: p.champion_id,
             level: p.stats.champion_level,
             team_key: p.team_key,
+            placement: p.stats.subteam_placement.filter(|&placement| placement != 0),
+            augments: [
+                p.stats.player_augment1,
+                p.stats.player_augment2,
+                p.stats.player_augment3,
+                p.stats.player_augment4,
+                p.stats.player_augment5,
+                p.stats.player_augment6,
+            ]
+            .into_iter()
+            .flatten()
+            .filter(|&id| id != 0)
+            .collect(),
             position: p.position,
             items,
             spells: p.spells.unwrap_or_default(),
+            rune_keystone: rune.primary_rune_id,
             rune_primary: rune.primary_page_id,
             rune_secondary: rune.secondary_page_id,
             kills: p.stats.kill,
@@ -1150,6 +1182,7 @@ mod tests {
             (me.op_score, me.op_score_rank, me.lp_change),
             (Some(6.928), Some(4), Some(19))
         );
+        assert_eq!(me.rune_keystone, Some(8230));
         assert_eq!(
             (me.rune_primary, me.rune_secondary),
             (Some(8200), Some(8400))
@@ -1157,6 +1190,8 @@ mod tests {
         assert_eq!(me.items, [3152, 3173, 2055, 4005, 1056, 1082, 3364]);
         assert_eq!(me.spells, [12, 4]);
         assert_eq!(me.team_key, "RED");
+        assert_eq!(me.placement, None);
+        assert!(me.augments.is_empty());
         assert_eq!(me.tier.as_deref(), Some("CHALLENGER"));
         let mut body = body;
         let second = &mut body["data"][0]["participants"][1];
@@ -1172,6 +1207,45 @@ mod tests {
             (902, 21, None)
         );
         assert_eq!(game.me.items, [2031, 0, 0, 0, 0, 0, 3364]);
+    }
+
+    #[test]
+    fn parses_arena_placement_and_augment_slots() {
+        let body = json!({"data": [{
+            "id": "synthetic-arena",
+            "created_at": "2026-01-01T00:00:00Z",
+            "game_length_second": 720,
+            "participants": [
+                {
+                    "summoner": {"puuid": "synthetic-player"},
+                    "champion_id": 1,
+                    "team_key": "PORO",
+                    "stats": {
+                        "kill": 1, "death": 2, "assist": 3,
+                        "subteam_placement": 6,
+                        "player_augment1": 316, "player_augment2": 0, "player_augment3": 205,
+                        "player_augment4": null, "player_augment5": 301, "player_augment6": 1325
+                    }
+                },
+                {
+                    "champion_id": 2, "team_key": "RAPTOR",
+                    "stats": {"kill": 1, "death": 2, "assist": 3, "subteam_placement": 0}
+                },
+                {
+                    "champion_id": 3, "team_key": "KRUG",
+                    "stats": {"kill": 1, "death": 2, "assist": 3}
+                }
+            ]
+        }]});
+        let page = parse_page(body, "synthetic-player", None).unwrap();
+        let game = serde_json::to_value(&page.games[0]).unwrap();
+        assert_eq!(game["me"]["placement"], 6);
+        assert_eq!(game["me"]["augments"], json!([316, 205, 301, 1325]));
+        assert_eq!(game["players"][0]["placement"], 6);
+        for player in &game["players"].as_array().unwrap()[1..] {
+            assert_eq!(player["placement"], Value::Null);
+            assert_eq!(player["augments"], json!([]));
+        }
     }
 
     #[test]

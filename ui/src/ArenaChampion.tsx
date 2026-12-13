@@ -256,13 +256,14 @@ function aramRuneBuild(runes: ModeBuild['runes'], catalog: GameData) {
   return { runes: runePages, runePages, shardOptions };
 }
 
-export function ArenaChampion({ api, mode, selection, query, gameData, filters, onBack, onHome, onOpenChampion, champions, spellApply, itemApply, onSkillOrder }: {
+export function ArenaChampion({ api, mode, selection, query, gameData, filters, onBack, onHome, onOpenChampion, champions, spellApply, itemApply, runeApply, onSkillOrder }: {
   api: TierApi; mode: OpggMode; selection: ModeChampion; query: ModeQuery;
   gameData?: GameData; filters: ReactNode; onBack: () => void; onHome?: () => void;
   onOpenChampion?: (champion: ModeChampion) => void;
   champions?: ModeChampion[];
   spellApply?: SpellApplyOptions;
   itemApply?: ItemSetApplication;
+  runeApply?: boolean;
   onSkillOrder?: (order: Skill[]) => void;
 }) {
   const catalog = useGameData(api, gameData).result?.data;
@@ -274,7 +275,8 @@ export function ArenaChampion({ api, mode, selection, query, gameData, filters, 
   const data = result.data ?? (partial?.key === key ? partial.data : undefined);
   const champ = data?.champion;
   const aramRunes = mode === 'aram' && catalog && !!data?.runes.length &&
-    <RuneSelector key={key} build={aramRuneBuild(data.runes, catalog)} data={catalog} />;
+    <RuneSelector key={key} build={aramRuneBuild(data.runes, catalog)} data={catalog} championId={selection.id}
+      pageName={runeApply && data.champion.id === selection.id ? `PoroL ${data.champion.name}` : undefined} />;
   const runes = mode === 'arena' && !!data?.runes.length && <Section title="룬"><ul className="build-icons">{data.runes.map((r, index) =>
     <li key={index}><div className="champion-info">{[...r.primary_rune_ids, ...r.secondary_rune_ids, ...r.stat_mod_ids].map((id, i) => {
       const rune = catalog?.runes[id];

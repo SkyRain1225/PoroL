@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { matchSearchApi, type FlexRank, type RiotId, type SummonerSearch } from './api/matchSearchApi';
 import type { GameData, TierApi } from './api/tierApi';
@@ -8,6 +9,7 @@ import { AugmentTooltip } from './Arena';
 import { MatchRequestStatus, useMatchRequest } from './MatchSearchRequest';
 import { FavoriteStar, rememberSummoner } from './SummonerSuggest';
 import { TierGraph } from './MatchTierGraph';
+import { MatchProfileSkeleton, MostPlayedSkeleton } from './Skeleton';
 
 function englishTier(tier: string | number | null) {
   const text = String(tier ?? '');
@@ -60,10 +62,19 @@ function updatedText(updatedAt: string | null, now: number) {
   return `최근 업데이트: ${ago}`;
 }
 
-function Profile({ summoner, data, refreshing, onRefresh, graphKey }: { summoner: SummonerSearch; data?: GameData; refreshing: boolean; onRefresh: () => void; graphKey: number }) {
+function Profile({ summoner, data, refreshing, onRefresh, graphKey, onInGame }: { summoner: SummonerSearch; data?: GameData; refreshing: boolean; onRefresh: () => void; graphKey: number; onInGame: (id: RiotId) => void }) {
   const { profile } = summoner;
   const wins = profile.wins ?? 0;
   const losses = profile.losses ?? 0;
+  // 게임 중일 때만 인게임 버튼을 보인다. 프로필을 열 때와 전적 갱신 뒤에 한 번씩 확인한다.
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    invoke('ingame_snapshot', { riotId: { name: profile.gameName, tag: profile.tagLine } })
+      .then(result => { if (!cancelled) setPlaying(result != null); })
+      .catch(() => { if (!cancelled) setPlaying(false); });
+    return () => { cancelled = true; };
+  }, [profile.gameName, profile.tagLine, graphKey]);
   const [cooldownEnd, setCooldownEnd] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [graphOpen, setGraphOpen] = useState(false);
@@ -109,6 +120,8 @@ function Profile({ summoner, data, refreshing, onRefresh, graphKey }: { summoner
           </button>
           <button type="button" className="match-button match-tier-graph-toggle" aria-expanded={graphOpen}
             onClick={() => { setGraphMounted(true); setGraphOpen(!graphOpen); }}>티어 그래프</button>
+          {playing && <button type="button" className="match-button"
+            onClick={() => onInGame({ name: profile.gameName, tag: profile.tagLine })}>인게임</button>}
         </div>
         <p className="match-refresh-status match-muted" role="status">
           {cooldown > 0 ? `갱신 가능 시간: ${cooldown >= 60 ? '1분' : `${cooldown}초`} 후` : updatedText(profile.updatedAt, now)}
@@ -179,6 +192,7 @@ function MostPlayed({ champions, data }: { champions: SummonerSearch['mostPlayed
 }
 
 type SearchProps = {
+  onInGame: (id: RiotId) => void;
   riotId: RiotId; api: TierApi; gameData?: GameData; onBack: () => void; onSearch?: (name: string, tag: string) => void;
 };
 
@@ -186,7 +200,7 @@ export function MatchSearch(props: SearchProps) {
   return <SearchResults key={`${props.riotId.name}#${props.riotId.tag}`} {...props} />;
 }
 
-function SearchResults({ riotId, api, gameData, onSearch }: SearchProps) {
+function SearchResults({ riotId, api, gameData, onSearch, onInGame }: SearchProps) {
   const [refreshes, setRefreshes] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [gamesKey, setGamesKey] = useState(0);
@@ -204,14 +218,17 @@ function SearchResults({ riotId, api, gameData, onSearch }: SearchProps) {
   return <section className="match-search-page" aria-label="전적 검색">
     {!summoner && <div className="match-search-toolbar"><strong>{riotId.name}#{riotId.tag}</strong></div>}
     {summoner ? <>
-      <Profile summoner={summoner} data={data} refreshing={refreshing} graphKey={gamesKey}
+      <Profile onInGame={onInGame} summoner={summoner} data={data} refreshing={refreshing} graphKey={gamesKey}
         onRefresh={() => { setRefreshing(true); setRefreshes(previous => previous + 1); }} />
-    </> : <MatchRequestStatus result={result} loading="소환사 프로필을 불러오는 중입니다." retry={retry} />}
+    </> : !result ? <>
+      <p className="build-sr-only" role="status">소환사 프로필을 불러오는 중입니다.</p>
+      <MatchProfileSkeleton />
+    </> : <MatchRequestStatus result={result} loading="" retry={retry} />}
     {catalog.result?.failed && <div className="match-status" role="status">
       <p>게임 아이콘과 이름을 불러오지 못했습니다.</p>
       <button className="match-button" type="button" onClick={catalog.retry}>다시 시도</button>
     </div>}
     <GamePages key={gamesKey} riotId={riotId} data={data} onSearch={onSearch}
-      side={summoner && <MostPlayed champions={summoner.mostPlayed} data={data} />} />
+      side={summoner ? <MostPlayed champions={summoner.mostPlayed} data={data} /> : !result && <MostPlayedSkeleton />} />
   </section>;
 }

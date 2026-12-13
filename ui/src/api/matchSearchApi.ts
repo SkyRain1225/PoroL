@@ -22,9 +22,12 @@ export type OpggPlayer = {
   championId: number;
   level: number | null;
   teamKey: string;
+  placement: number | null;
+  augments: number[];
   position: string | null;
   items: number[];
   spells: number[];
+  runeKeystone: number | null;
   runePrimary: number | null;
   runeSecondary: number | null;
   kills: number;

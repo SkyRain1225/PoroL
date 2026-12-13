@@ -159,6 +159,17 @@ impl LcuClient {
         self.write(Method::DELETE, path, body).await
     }
 
+    pub async fn current_riot_id(&self) -> Result<(String, String)> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct RiotId {
+            game_name: String,
+            tag_line: String,
+        }
+        let id: RiotId = decode(self.get("/lol-summoner/v1/current-summoner").await?).await?;
+        Ok((id.game_name, id.tag_line))
+    }
+
     pub async fn phase(&self) -> Result<String> {
         decode(self.get("/lol-gameflow/v1/gameflow-phase").await?).await
     }

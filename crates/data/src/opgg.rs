@@ -145,6 +145,12 @@ impl<K: Clone + Eq + Hash, T> Cache<K, T> {
         }
     }
 
+    async fn clear(&self) {
+        let mut entries = self.entries.lock().await;
+        entries.ready.clear();
+        entries.pending.clear();
+    }
+
     async fn discard(&self, value: &Arc<T>) {
         self.entries
             .lock()
@@ -222,6 +228,14 @@ impl Default for Opgg {
 }
 
 impl Opgg {
+    /// 앱을 다시 켠 것처럼 아수라장 통계 캐시(404 '없음' 포함)를 비운다.
+    pub async fn clear_cache(&self) {
+        self.mayhem_champions.clear().await;
+        self.mayhem_augments.clear().await;
+        self.mayhem_builds.clear().await;
+        self.mayhem_champion_augments.clear().await;
+    }
+
     async fn payload(&self, url: String) -> Result<String> {
         let body = self.response_body(url).await?;
         rsc(std::str::from_utf8(&body).map_err(|_| Error::Invalid)?)

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { ArenaAugments } from './ArenaAugments';
 import { AugmentTooltip } from './Arena';
-import { matchSearchApi, type OpggGame, type OpggPage, type RiotId } from './api/matchSearchApi';
+import { arenaTeamIcon, arenaTeams } from './arenaTeams';
+import { matchSearchApi, type OpggGame, type OpggPage, type OpggPlayer, type RiotId } from './api/matchSearchApi';
 import type { GameData } from './api/tierApi';
 import bottomIcon from './assets/lanes/bottom.svg';
 import jungleIcon from './assets/lanes/jungle.svg';
@@ -9,12 +11,13 @@ import topIcon from './assets/lanes/top.svg';
 import supportIcon from './assets/lanes/utility.svg';
 import { championName, MatchAsset, MatchChampion, MatchProfileIcon } from './MatchSearchAssets';
 import { MatchPlayerName, MatchSearchDetail } from './MatchSearchDetail';
+import { MatchRowsSkeleton } from './Skeleton';
 
 // 라인전 비율은 라인이 있는 큐에서만 의미가 있다
 const laneQueues = new Set([400, 420, 430, 440, 480, 490, 700]);
 const queues: Record<number, string> = {
   400: '일반 교차 선택', 420: '솔로랭크', 430: '일반', 440: '자유랭크', 450: '칼바람 나락',
-  480: '신속 대전', 490: '빠른 대전', 700: '격전', 720: '칼바람 격전', 1700: '아레나',
+  480: '신속 대전', 490: '빠른 대전', 700: '격전', 720: '칼바람 격전', 1700: '아레나', 1710: '아레나', 1740: '아레나', 1750: '아레나',
 };
 const relativeTime = new Intl.RelativeTimeFormat('ko-KR');
 
@@ -44,6 +47,36 @@ function timeAgo(timestamp: number) {
   return relativeTime.format(-Math.floor(minutes / 1440), 'day');
 }
 
+function ArenaTeams({ game, data, onSearch }: {
+  game: OpggGame;
+  data?: GameData;
+  onSearch?: (name: string, tag: string) => void;
+}) {
+  const teams = new Map<string, { players: OpggPlayer[]; placement: number | null }>();
+  for (const player of game.players) {
+    const team = teams.get(player.teamKey) ?? { players: [], placement: null };
+    team.players.push(player);
+    team.placement ??= player.placement;
+    teams.set(player.teamKey, team);
+  }
+  const rankedTeams = [...teams].sort(([, a], [, b]) => (a.placement ?? Infinity) - (b.placement ?? Infinity));
+
+  const ownTeamIndex = rankedTeams.findIndex(([key]) => key === game.me.teamKey);
+  const visibleTeams = rankedTeams.length <= 6 ? rankedTeams
+    : [...rankedTeams.slice(0, 3), rankedTeams[ownTeamIndex >= 4 ? ownTeamIndex : 3]!];
+
+  return <div className="match-row-teams match-row-arena-teams">
+    {visibleTeams.map(([key, team]) =>
+      <ul key={key} data-own-team={key === game.me.teamKey || undefined} aria-label={arenaTeams.get(key)?.[0]}>
+        <li className="match-row-arena-rank">{team.placement == null ? '–' : `#${team.placement}`}</li>
+        {team.players.map((player, index) =>
+          <li key={player.puuid || index} data-me={!!game.me.puuid && player.puuid === game.me.puuid}>
+            <MatchPlayerName player={player} data={data} onSearch={onSearch} showChampion />
+          </li>)}
+      </ul>)}
+  </div>;
+}
+
 export function MatchSearchRow({ game, data, onSearch, enterIndex }: { game: OpggGame; data?: GameData; onSearch?: (name: string, tag: string) => void; enterIndex?: number }) {
   const [detail, setDetail] = useState<'closed' | 'open' | 'closing'>('closed');
   const detailId = useId();
@@ -66,17 +99,20 @@ export function MatchSearchRow({ game, data, onSearch, enterIndex }: { game: Opg
   }, [detail]);
 
   const { me, lengthSeconds, queueId } = game;
-  const runes = [me.runePrimary, me.runeSecondary];
+  const arena = me.placement != null;
+  const arenaTeam = arena ? arenaTeams.get(me.teamKey) : undefined;
+  const runes = [me.runeKeystone ?? me.runePrimary, me.runeSecondary];
   const teamKills = game.players.filter(p => p.teamKey === me.teamKey).reduce((n, p) => n + p.kills, 0);
   const outcome = game.win == null ? (game.remake ? '다시하기' : '결과 미상') : (game.win ? '승리' : '패배');
-  return <li className="match-row-game" data-win={game.win ?? undefined} data-enter={enterIndex != null || undefined}
+  const win = me.placement != null ? me.placement <= 3 : game.win;
+  return <li className="match-row-game" data-win={win ?? undefined} data-enter={enterIndex != null || undefined}
     style={enterIndex != null ? { '--enter-index': enterIndex } as React.CSSProperties : undefined}>
-    <div className="match-row-overview">
+    <div className="match-row-overview" data-arena={arena || undefined}>
       <div className="match-row-meta">
         <strong>{queueId == null ? '큐 미상' : queues[queueId] ?? `큐 #${queueId}`}</strong>
         <time dateTime={new Date(game.createdAt).toISOString()}>{timeAgo(game.createdAt)}</time>
         <hr />
-        <b>{outcome}</b>
+        {arena ? <b className="match-row-place">#{me.placement}</b> : <b>{outcome}</b>}
         <span>{Math.floor(lengthSeconds / 60)}분 {lengthSeconds % 60}초</span>
       </div>
       <div className="match-row-build">
@@ -85,12 +121,14 @@ export function MatchSearchRow({ game, data, onSearch, enterIndex }: { game: Opg
             <MatchChampion id={me.championId} data={data} label />
             {me.level != null && <small aria-label={`레벨 ${me.level}`}>{me.level}</small>}
           </span>
-          <div className="match-row-loadout">
-            {[0, 1].map(i => <MatchAsset key={i} kind="spells" id={me.spells[i]} data={data} />)}
-          </div>
-          <div className="match-row-loadout">
-            {runes.map((id, i) => <MatchAsset key={i} kind="runes" id={id ?? undefined} data={data} />)}
-          </div>
+          {arena ? <ArenaAugments ids={me.augments} /> : <>
+            <div className="match-row-loadout">
+              {[0, 1].map(i => <MatchAsset key={i} kind="spells" id={me.spells[i]} data={data} />)}
+            </div>
+            <div className="match-row-loadout">
+              {runes.map((id, i) => <MatchAsset key={i} kind="runes" id={id ?? undefined} data={data} />)}
+            </div>
+          </>}
           <div className="match-row-stats">
             <strong aria-label={`${me.kills}킬 ${me.deaths}데스 ${me.assists}어시스트`}>{me.kills} <i>/</i> <em>{me.deaths}</em> <i>/</i> {me.assists}</strong>
             <span>{me.deaths === 0 ? '퍼펙트' : `${((me.kills + me.assists) / me.deaths).toFixed(2)}:1`} 평점</span>
@@ -100,20 +138,24 @@ export function MatchSearchRow({ game, data, onSearch, enterIndex }: { game: Opg
           <div className="match-row-items">{me.items.map((id, i) => <MatchAsset key={i} id={id} data={data} />)}</div>
           <div className="match-row-marks">
             {me.lpChange != null && <span>{me.lpChange > 0 && '+'}{me.lpChange} LP</span>}
-            {me.opScoreRank != null && me.opScoreRank > 0 && <span aria-label={`OP 스코어 ${me.opScoreRank}등`}>
+            {!arena && me.opScoreRank != null && me.opScoreRank > 0 && <span aria-label={`OP 스코어 ${me.opScoreRank}등`}>
               {me.opScoreRank}등
             </span>}
             {badges(me, game).map(badge => <span key={badge.kind} data-kind={badge.kind}>{badge.label}</span>)}
           </div>
         </div>
-        <div className="match-row-extra">
+        {arena ? <div className="match-row-extra match-row-arena-placement">
+          {arenaTeam && <span className="match-row-arena-team">
+            <img src={arenaTeamIcon(arenaTeam[1])} alt="" />({arenaTeam[0]}팀)
+          </span>}
+        </div> : <div className="match-row-extra">
           {me.laneScore != null && laneQueues.has(queueId ?? 0) && <span>라인전 <b data-low={me.laneScore < 50 || undefined}>{me.laneScore}</b> : {100 - me.laneScore}</span>}
           {teamKills > 0 && <span>킬관여 {Math.round((me.kills + me.assists) / teamKills * 100)}%</span>}
           <span>CS {me.cs}{lengthSeconds > 0 && ` (${(60 * me.cs / lengthSeconds).toFixed(1)})`}</span>
           {me.tier && <span className="match-row-tier"><img src={tierCrest(me.tier)} alt="" />{tierName(me.tier)}</span>}
-        </div>
+        </div>}
       </div>
-      <div className="match-row-teams">
+      {arena ? <ArenaTeams game={game} data={data} onSearch={onSearch} /> : <div className="match-row-teams">
         {Array.from(new Set(game.players.map(player => player.teamKey))).sort().map(team =>
           <ul key={team} aria-label={team === 'BLUE' ? '블루 팀' : team === 'RED' ? '레드 팀' : team}>
             {game.players.filter(player => player.teamKey === team).map((player, i) =>
@@ -121,7 +163,7 @@ export function MatchSearchRow({ game, data, onSearch, enterIndex }: { game: Opg
                 <MatchPlayerName player={player} data={data} onSearch={onSearch} showChampion />
               </li>)}
           </ul>)}
-      </div>
+      </div>}
       <button type="button" className="match-row-toggle" aria-expanded={open}
         aria-controls={detail !== 'closed' ? detailId : undefined}
         aria-label={open ? '세부 내역 닫기' : '세부 내역 열기'} onClick={toggle}>
@@ -279,7 +321,10 @@ export function GamePages({ riotId, data, onSearch, side }: { riotId: RiotId; da
     {page.games.length > 0 && <ol className="match-results" aria-label="최근 경기">
       {page.games.map((game, i) => <MatchSearchRow key={game.gameId} game={game} data={data} onSearch={onSearch} enterIndex={revealFrom.current != null && i >= revealFrom.current ? i - revealFrom.current : undefined} />)}
     </ol>}
-    {status === 'loading' && page.games.length === 0 && <p className="match-status" role="status">경기를 불러오는 중입니다.</p>}
+    {status === 'loading' && page.games.length === 0 && <>
+      <p className="build-sr-only" role="status">경기를 불러오는 중입니다.</p>
+      <MatchRowsSkeleton />
+    </>}
     {status === 'failed' && <p className="match-status" role="status">OP.GG에서 경기 목록을 불러오지 못했습니다.</p>}
     {status === 'ready' && page.games.length === 0 && <p className="match-status">최근 경기 기록이 없습니다.</p>}
     {(status === 'failed' || page.nextCursor) && <div className="match-more">

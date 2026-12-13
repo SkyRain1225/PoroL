@@ -6,7 +6,7 @@ use lcu::live_client::LiveClient;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tokio::{
     sync::{oneshot, watch},
-    time::{MissedTickBehavior, interval},
+    time::{MissedTickBehavior, interval, sleep},
 };
 
 use super::{ButtonRect, Game, Overlay, Skill, button_rect, window_rect};
@@ -55,9 +55,21 @@ async fn run(
                 .await
                 .ok()
                 .and_then(|plan| plan.clone());
-            if let Some(plan) = plan
-                && let Ok(scale) = game.client.hud_scale().await
-            {
+            if let Some(plan) = plan {
+                // 조회가 실패해도 이 게임이 끝날 때까지 다시 시도한다.
+                let mut logged = false;
+                let scale = loop {
+                    match game.client.hud_scale().await {
+                        Ok(scale) => break scale,
+                        Err(error) => {
+                            if !logged {
+                                eprintln!("[skill-overlay] HUD scale read failed: {error}");
+                                logged = true;
+                            }
+                            sleep(Duration::from_secs(5)).await;
+                        }
+                    }
+                };
                 let (update, skill) = watch::channel(None);
                 tokio::join!(
                     poll_skills(&live, &game, &plan, enabled.clone(), update),

@@ -57,3 +57,62 @@ export function DetailBuildSkeleton({ arena = false }: { arena?: boolean }) {
     <DetailSkeletonBox className={`rift-build-box${arena ? ' arena-rift-build-box' : ''}`} step={arena ? 2 : 1} />
   </>;
 }
+
+// 전적검색: 실제 배치(.match-profile·.match-most-played·.match-row-overview)의 클래스를 그대로 써서 자리를 맞춘다.
+export function MatchProfileSkeleton() {
+  return <header className="match-profile" aria-hidden="true">
+    <div className="match-identity">
+      <Skeleton shape="block" width="5rem" height="5rem" />
+      <div className="match-skeleton-lines">
+        <Skeleton width="10rem" height="1.25rem" />
+        <Skeleton shape="block" width="12rem" height="2rem" />
+        <Skeleton width="7rem" />
+      </div>
+    </div>
+    <div className="match-ranked">
+      <div className="match-skeleton-lines">
+        <Skeleton width="3.5rem" />
+        <Skeleton shape="block" width="11rem" height="1.75rem" />
+        <Skeleton width="9rem" />
+      </div>
+    </div>
+  </header>;
+}
+
+export function MostPlayedSkeleton() {
+  return <section className="match-most-played" aria-hidden="true">
+    <Skeleton width="6rem" />
+    <ul>
+      {Array.from({ length: 7 }, (_, row) => <li key={row}>
+        <Skeleton shape="circle" width="2rem" height="2rem" />
+        <span className="match-most-name match-skeleton-lines"><Skeleton width="5rem" /><Skeleton width="3.5rem" /></span>
+        <span className="match-skeleton-lines"><Skeleton width="2rem" /><Skeleton width="2.5rem" /></span>
+      </li>)}
+    </ul>
+  </section>;
+}
+
+export function MatchRowsSkeleton() {
+  return <ol className="match-results" aria-hidden="true">
+    {Array.from({ length: 6 }, (_, row) => <li key={row} className="match-row-game">
+      <div className="match-row-overview">
+        <div className="match-skeleton-lines">
+          <Skeleton width="4rem" /><Skeleton width="3rem" /><Skeleton width="2.5rem" /><Skeleton width="3.5rem" />
+        </div>
+        <div className="match-skeleton-lines">
+          <span className="match-skeleton-line">
+            <Skeleton shape="circle" width="3.125rem" height="3.125rem" />
+            <Skeleton shape="block" width="3rem" height="3rem" />
+            <Skeleton width="6rem" height="1.125rem" />
+          </span>
+          <Skeleton shape="block" width="13rem" height="1.625rem" />
+        </div>
+        <div className="match-row-teams">
+          {[0, 1].map(team => <ul key={team}>
+            {Array.from({ length: 5 }, (_, slot) => <li key={slot}><Skeleton width={slot % 2 ? '5rem' : '6.5rem'} /></li>)}
+          </ul>)}
+        </div>
+      </div>
+    </li>)}
+  </ol>;
+}

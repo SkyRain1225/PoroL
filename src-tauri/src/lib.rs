@@ -31,6 +31,33 @@ use tauri::{AppHandle, Manager, State};
 
 use lol_install::LolInstall;
 
+#[derive(serde::Deserialize)]
+struct RiotId {
+    name: String,
+    tag: String,
+}
+
+#[tauri::command]
+async fn ingame_snapshot(
+    tiers: State<'_, TierState>,
+    install: State<'_, LolInstall>,
+    riot_id: Option<RiotId>,
+) -> Result<Option<serde_json::Value>, String> {
+    let (name, tag) = match riot_id {
+        Some(id) => (id.name, id.tag),
+        None => {
+            let unavailable = |_| "현재 소환사를 확인할 수 없습니다.".to_owned();
+            let credentials = lcu::read_lockfile(&install.folder().join("lockfile"))
+                .map_err(unavailable)?
+                .ok_or("리그 오브 레전드 클라이언트를 찾을 수 없습니다.")?;
+            lcu::LcuClient::new(credentials).map_err(unavailable)?
+                .current_riot_id().await.map_err(unavailable)?
+        }
+    };
+    let (name, tag) = data::opgg_games::normalize_riot_id(&name, &tag).map_err(|e| e.to_string())?;
+    tiers.source()?.ingame_snapshot(&name, &tag).await.map_err(|e| e.to_string())
+}
+
 type AutoAcceptSettings = tokio::sync::watch::Sender<lcu::ready_check::AutoAccept>;
 type LobbyState = tokio::sync::Mutex<lcu::lobby::LobbyReader>;
 
@@ -801,6 +828,7 @@ pub fn run() -> tauri::Result<()> {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            ingame_snapshot,
             match_search::search_summoner,
             match_search::search_summoner_suggest,
             match_search::search_opgg_games,
@@ -815,6 +843,7 @@ pub fn run() -> tauri::Result<()> {
             augment_watch::set_augment_overlay_enabled,
             skill_overlay::set_skill_overlay_enabled,
             skill_overlay::set_skill_overlay_order,
+            skill_overlay::restart_overlays,
             skill_overlay::set_in_game_skill_order,
             apply_rune_page,
             apply_item_set,
