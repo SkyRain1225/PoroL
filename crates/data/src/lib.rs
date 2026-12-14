@@ -2,6 +2,7 @@
 
 pub mod blitz_arena;
 pub mod counters;
+pub mod fow_lp;
 pub mod lolps;
 pub mod lolps_build;
 pub mod lolps_ingame;

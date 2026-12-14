@@ -5,6 +5,24 @@ import { MatchProfileIcon, rankName } from './MatchSearchAssets';
 const historyKey = 'porol.search-history';
 
 const favoriteKey = 'porol.search-favorites';
+const metaKey = 'porol.search-meta';
+export const summonerHistoryChange = 'porol:summoner-history-change';
+
+type SummonerMeta = { iconId: number };
+
+function isSummonerMeta(value: unknown): value is SummonerMeta {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const { iconId } = value as Partial<SummonerMeta>;
+  return typeof iconId === 'number' && Number.isInteger(iconId) && iconId >= 0;
+}
+
+function readMeta(): Partial<Record<string, SummonerMeta>> {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(metaKey) ?? '{}');
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
+    return Object.fromEntries(Object.entries(saved).filter(([, value]) => isSummonerMeta(value)));
+  } catch { return {}; }
+}
 
 function readHistory(key = historyKey): string[] {
   try {
@@ -15,16 +33,50 @@ function readHistory(key = historyKey): string[] {
   } catch { return []; }
 }
 
-function writeHistory(items: string[], key = historyKey) {
+function writeHistory(items: string[], key = historyKey, metaUpdate?: [string, SummonerMeta]) {
   try {
     if (items.length) localStorage.setItem(key, JSON.stringify(items));
     else localStorage.removeItem(key);
+  } catch { return; }
+
+  try {
+    const retained = new Set([...readHistory(), ...readHistory(favoriteKey)].map(id => id.toLowerCase()));
+    const meta = readMeta();
+    if (metaUpdate && isSummonerMeta(metaUpdate[1])) meta[metaUpdate[0]] = metaUpdate[1];
+    localStorage.setItem(metaKey, JSON.stringify(Object.fromEntries(
+      Object.entries(meta).filter(([id]) => retained.has(id)),
+    )));
   } catch { /* Search remains available when browser storage is disabled. */ }
+  window.dispatchEvent(new Event(summonerHistoryChange));
 }
 
-export function rememberSummoner(name: string, tag: string) {
+export function homeSummoners() {
+  const favorites = readHistory(favoriteKey);
+  const favoriteIds = new Set(favorites.map(value => value.toLowerCase()));
+  const seen = new Set<string>();
+  const meta = readMeta();
+  return [...favorites, ...readHistory()].filter(value => {
+    const key = value.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 3).map(value => {
+    const key = value.toLowerCase();
+    return { ...parseRiotId(value)!, key, value, favorite: favoriteIds.has(key), meta: meta[key] };
+  });
+}
+
+function removeRememberedSummoner(value?: string) {
+  const next = value ? readHistory().filter(item => item.toLowerCase() !== value.toLowerCase()) : [];
+  writeHistory(next);
+  return next;
+}
+
+export function rememberSummoner(name: string, tag: string, meta?: SummonerMeta) {
   const id = `${name}#${tag}`;
-  writeHistory([id, ...readHistory().filter(item => item.toLowerCase() !== id.toLowerCase())].slice(0, 10));
+  const key = id.toLowerCase();
+  const next = [id, ...readHistory().filter(item => item.toLowerCase() !== key)].slice(0, 10);
+  writeHistory(next, historyKey, meta && [key, meta]);
 }
 
 export function useSummonerSuggest(onSearch?: (name: string, tag: string) => void) {
@@ -116,8 +168,7 @@ export function useSummonerSuggest(onSearch?: (name: string, tag: string) => voi
   }
 
   function remove(value?: string) {
-    const next = value ? readHistory().filter(item => item !== value) : [];
-    writeHistory(next);
+    const next = removeRememberedSummoner(value);
     input.current?.focus();
     setHistory(next);
     setActiveKey(undefined);

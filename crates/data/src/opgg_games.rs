@@ -1,5 +1,5 @@
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     time::{Duration, Instant},
 };
 
@@ -8,14 +8,20 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
+use crate::{CacheEntry, insert_bounded};
+
 const BASE: &str = "https://lol-api-summoner.op.gg/api";
 const BASE_V3: &str = "https://lol-api-summoner.op.gg/api/v3";
 const RENEW_ACTION_PREMIUM: &str = "405a04669583947dc03eb8c7f367adf28c8f714e86";
-const RENEW_ACTION: &str ="400c02bdfd8c90756a329b312a7455e73880ad43ec";
+const RENEW_ACTION: &str = "400c02bdfd8c90756a329b312a7455e73880ad43ec";
+const BUILD_ACTION: &str = "7fa34d6e85fc74282e01ceccb10406ef2cc7efebc4";
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const MAX_BYTES: usize = 8 * 1024 * 1024;
-const SOLO_SEASON_2026: &str = "33";
+const RANKED_SEASON_2026: &str = "33";
 const TTL: Duration = Duration::from_secs(600);
+const BUILD_CACHE_CAPACITY: usize = 64;
+const MAX_BUILD_REFERENCE_STEPS: usize = 32;
+const BUILD_IMAGE_PREFIX: &str = "https://opgg-static.akamaized.net/";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -135,6 +141,10 @@ pub struct MostPlayed {
     pub deaths: u32,
     #[serde(rename(deserialize = "assist"))]
     pub assists: u32,
+    #[serde(default)]
+    pub cs: u32,
+    #[serde(default, alias = "game_length_second")]
+    pub game_length_second: u32,
 }
 
 #[derive(Clone)]
@@ -211,9 +221,12 @@ struct CachedIdentity {
     identity: Identity,
 }
 
+type BuildCache = HashMap<(String, String), CacheEntry<OpggBuild>>;
+
 pub struct OpggGames {
     client: Client,
     identities: Mutex<VecDeque<CachedIdentity>>,
+    builds: Mutex<BuildCache>,
 }
 
 impl OpggGames {
@@ -226,6 +239,7 @@ impl OpggGames {
         Ok(Self {
             client,
             identities: Mutex::default(),
+            builds: Mutex::default(),
         })
     }
 
@@ -258,10 +272,7 @@ impl OpggGames {
 
     pub async fn past_seasons(&self, name: &str, tag: &str) -> Result<Vec<SeasonTier>> {
         let (name, tag) = normalize_riot_id(name, tag)?;
-        let mut url = Url::parse("https://op.gg/ko/lol/summoners/kr").map_err(|_| Error::Parse)?;
-        url.path_segments_mut()
-            .map_err(|_| Error::Parse)?
-            .push(&format!("{name}-{tag}"));
+        let url = summoner_page_url(&name, &tag)?;
         Ok(parse_past_seasons(&self.body(self.client.get(url)).await?))
     }
 
@@ -374,22 +385,10 @@ impl OpggGames {
 
     pub async fn summoner(&self, name: &str, tag: &str, refresh: bool) -> Result<SummonerSearch> {
         let identity = self.resolve(name, tag, refresh).await?;
-        let mut url = Url::parse(identity.base).map_err(|_| Error::Parse)?;
-        url.path_segments_mut().map_err(|_| Error::Parse)?.extend([
-            "kr",
-            "summoners",
-            &identity.id,
-            "most-champions",
-            "rank",
-        ]);
-        let request = self.client.get(url).query(&[
-            ("game_type", "SOLORANKED"),
-            ("season_id", SOLO_SEASON_2026),
-            ("hl", "ko_KR"),
-        ]);
+        let body = self.most_champions_body(&identity, "SOLORANKED").await;
         let mut profile = identity.profile;
-        let most_played = match self.json(request).await {
-            Ok(body) => parse_most(body, &mut profile)?,
+        let most_played = match body {
+            Ok(body) => parse_most(body, Some(&mut profile))?,
             Err(Error::NotFound) => Vec::new(),
             Err(error) => return Err(error),
         };
@@ -400,34 +399,63 @@ impl OpggGames {
         })
     }
 
+    pub async fn most_champions(
+        &self,
+        name: &str,
+        tag: &str,
+        game_type: &str,
+    ) -> Result<Vec<MostPlayed>> {
+        // RANKED는 솔로+자유 랭크 합산(op.gg 값 그대로).
+        if !matches!(game_type, "RANKED" | "SOLORANKED" | "FLEXRANKED") {
+            return Err(Error::InvalidInput);
+        }
+        let body = match self.resolve(name, tag, false).await {
+            Ok(identity) => self.most_champions_body(&identity, game_type).await,
+            Err(error) => Err(error),
+        };
+        match body {
+            Ok(body) => parse_most(body, None),
+            Err(Error::NotFound) => Ok(Vec::new()),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn most_champions_body(&self, identity: &Identity, game_type: &str) -> Result<Value> {
+        let mut url = Url::parse(identity.base).map_err(|_| Error::Parse)?;
+        url.path_segments_mut().map_err(|_| Error::Parse)?.extend([
+            "kr",
+            "summoners",
+            &identity.id,
+            "most-champions",
+            "rank",
+        ]);
+        self.json(self.client.get(url).query(&[
+            ("game_type", game_type),
+            ("season_id", RANKED_SEASON_2026),
+            ("hl", "ko_KR"),
+        ]))
+        .await
+    }
+
     /// op.gg 전적 갱신(Next.js 서버 액션). 액션 ID는 op.gg 배포로 바뀔 수 있어 실패해도 호출부는 조회만 다시 한다.
     /// 갱신 요청을 보낸 뒤 `updated_at`이 바뀔 때까지 잠시 기다린다. 요청이 실패하면 Err.
     pub async fn renew(&self, name: &str, tag: &str) -> Result<()> {
         let (name, tag) = normalize_riot_id(name, tag)?;
         let before = self.resolve(&name, &tag, false).await?.profile;
-        let mut url = Url::parse("https://op.gg/ko/lol/summoners/kr").map_err(|_| Error::Parse)?;
-        url.path_segments_mut()
-            .map_err(|_| Error::Parse)?
-            .push(&format!("{name}-{tag}"));
+        let url = summoner_page_url(&name, &tag)?;
         let plain = json!([{ "region": "kr", "puuid": before.puuid }]).to_string();
         let premium =
             json!([{ "region": "kr", "puuid": before.puuid, "isPremiumPrimary": false }])
                 .to_string();
-        let action = |id: &str, payload: String| {
-            self.client
-                .post(url.clone())
-                .header("Accept", "text/x-component")
-                .header("Content-Type", "text/plain;charset=UTF-8")
-                .header("Next-Action", id.to_string())
-                .header("Origin", "https://op.gg")
-                .header("Referer", url.as_str())
-                .body(payload)
-        };
         // 405a: 갱신 시작, 400c: 진행 상태 조회(브라우저가 1초 간격으로 부르다 끝나면 화면을 새로고침한다).
-        self.body(action(RENEW_ACTION_PREMIUM, premium)).await?;
+        self.body(self.server_action(&url, RENEW_ACTION_PREMIUM, premium))
+            .await?;
         let mut done = false;
         for _ in 0..20 {
-            let Ok(bytes) = self.body(action(RENEW_ACTION, plain.clone())).await else {
+            let Ok(bytes) = self
+                .body(self.server_action(&url, RENEW_ACTION, plain.clone()))
+                .await
+            else {
                 break;
             };
             let text = String::from_utf8_lossy(&bytes);
@@ -457,7 +485,84 @@ impl OpggGames {
         Ok(())
     }
 
-    pub async fn page(&self, name: &str, tag: &str, cursor: Option<&str>) -> Result<OpggPage> {
+    fn server_action(&self, url: &Url, id: &'static str, payload: String) -> RequestBuilder {
+        self.client
+            .post(url.clone())
+            .header("Accept", "text/x-component")
+            .header("Content-Type", "text/plain;charset=UTF-8")
+            .header("Next-Action", id)
+            .header("Origin", "https://op.gg")
+            .header("Referer", url.as_str())
+            .body(payload)
+    }
+
+    pub async fn build(
+        &self,
+        name: &str,
+        tag: &str,
+        game_id: &str,
+        version: &str,
+        created_at: &str,
+        puuid: &str,
+    ) -> Result<Option<OpggBuild>> {
+        let (name, tag) = normalize_riot_id(name, tag)?;
+        for (value, max) in [
+            (game_id, 128),
+            (version, 32),
+            (created_at, 128),
+            (puuid, 128),
+        ] {
+            if value.len() > max || value.trim().is_empty() || value.chars().any(char::is_control) {
+                return Err(Error::InvalidInput);
+            }
+        }
+
+        let key = (game_id.to_owned(), puuid.to_owned());
+        if let Some(entry) = self.builds.lock().await.get(&key)
+            && entry.fetched_at.elapsed() < TTL
+        {
+            return Ok(Some(entry.value.clone()));
+        }
+
+        let url = summoner_page_url(&name, &tag)?;
+        let payload = json!([{
+            "region": "kr",
+            "game_id": game_id,
+            "version": version,
+            "puuid": puuid,
+            "created_at": created_at,
+            "locale": "ko_KR"
+        }])
+        .to_string();
+        let response = self
+            .body(self.server_action(&url, BUILD_ACTION, payload))
+            .await?;
+        let build = parse_build(&response)?;
+        if let Some(build) = &build {
+            insert_bounded(
+                &mut *self.builds.lock().await,
+                key,
+                CacheEntry {
+                    fetched_at: Instant::now(),
+                    value: build.clone(),
+                },
+                BUILD_CACHE_CAPACITY,
+            );
+        }
+        Ok(build)
+    }
+
+    pub async fn page(
+        &self,
+        name: &str,
+        tag: &str,
+        cursor: Option<&str>,
+        game_type: Option<&str>,
+    ) -> Result<OpggPage> {
+        let game_type = game_type.unwrap_or("total");
+        if !GAME_TYPES.contains(&game_type) {
+            return Err(Error::InvalidInput);
+        }
         if cursor.is_some_and(|s| s.is_empty() || s.len() > 128 || s.chars().any(char::is_control))
         {
             return Err(Error::InvalidInput);
@@ -470,15 +575,48 @@ impl OpggGames {
             &identity.id,
             "games",
         ]);
-        let mut request =
-            self.client
-                .get(url)
-                .query(&[("limit", "20"), ("hl", "ko_KR"), ("game_type", "total")]);
-        if let Some(cursor) = cursor {
-            request = request.query(&[("ended_at", cursor)]);
+        // 큐를 고르면 OP.GG가 게임 없이 다음 커서만 주기도 해서(아레나) 몇 번은 이어서 묻는다
+        let mut cursor = cursor.map(str::to_owned);
+        let mut follows = 0;
+        loop {
+            let mut request = self.client.get(url.clone()).query(&[
+                ("limit", "20"),
+                ("hl", "ko_KR"),
+                ("game_type", game_type),
+            ]);
+            if let Some(cursor) = &cursor {
+                request = request.query(&[("ended_at", cursor)]);
+            }
+            let page = parse_page(
+                self.json(request).await?,
+                &identity.profile.puuid,
+                cursor.as_deref(),
+            )?;
+            if !page.games.is_empty() || page.next_cursor.is_none() || follows == 3 {
+                return Ok(page);
+            }
+            follows += 1;
+            cursor = page.next_cursor;
         }
-        parse_page(self.json(request).await?, &identity.profile.puuid, cursor)
     }
+}
+
+/// 전적 목록에서 고를 수 있는 OP.GG `game_type` 값.
+const GAME_TYPES: [&str; 6] = [
+    "total",
+    "SOLORANKED",
+    "FLEXRANKED",
+    "NORMAL",
+    "ARAM",
+    "ARENA",
+];
+
+fn summoner_page_url(name: &str, tag: &str) -> Result<Url> {
+    let mut url = Url::parse("https://op.gg/ko/lol/summoners/kr").map_err(|_| Error::Parse)?;
+    url.path_segments_mut()
+        .map_err(|_| Error::Parse)?
+        .push(&format!("{name}-{tag}"));
+    Ok(url)
 }
 
 fn division(tier: &str, value: &Value) -> Option<&'static str> {
@@ -495,19 +633,29 @@ fn division(tier: &str, value: &Value) -> Option<&'static str> {
     }
 }
 
-fn parse_most(body: Value, profile: &mut SummonerProfile) -> Result<Vec<MostPlayed>> {
+fn parse_most(body: Value, profile: Option<&mut SummonerProfile>) -> Result<Vec<MostPlayed>> {
+    #[derive(Deserialize)]
+    struct Row {
+        #[serde(flatten)]
+        champion: MostPlayed,
+        #[serde(default)]
+        minion_kill: u32,
+        #[serde(default)]
+        neutral_minion_kill: u32,
+    }
     #[derive(Deserialize)]
     struct Stats {
         win: Option<u32>,
         lose: Option<u32>,
-        champion_stats: Vec<MostPlayed>,
+        champion_stats: Vec<Row>,
     }
     #[derive(Deserialize)]
     struct Response {
         data: Option<Stats>,
     }
-    if body.get("data").is_none() {
-        return Err(Error::Parse);
+    let data = body.get("data").ok_or(Error::Parse)?;
+    if data.as_array().is_some_and(Vec::is_empty) {
+        return Ok(Vec::new());
     }
     let mut body = body;
     // v3 경로는 champion_stats 대신 my_champion_stats를 주고, KDA가 basic 안에 있으며 id 0은 전체 합계다.
@@ -524,6 +672,9 @@ fn parse_most(body: Value, profile: &mut SummonerProfile) -> Result<Vec<MostPlay
                         json!({
                             "id": row["id"], "play": row["play"], "win": row["win"], "lose": row["lose"],
                             "kill": row["basic"]["kill"], "death": row["basic"]["death"], "assist": row["basic"]["assist"],
+                            "game_length_second": row["game_second"].as_u64().unwrap_or_default(),
+                            "minion_kill": row["basic"]["cs"].as_u64().unwrap_or_default(),
+                            "neutral_minion_kill": row["extend"]["neutral_cs"].as_u64().unwrap_or_default(),
                         })
                     })
                     .collect();
@@ -535,10 +686,19 @@ fn parse_most(body: Value, profile: &mut SummonerProfile) -> Result<Vec<MostPlay
     let Some(stats) = response.data else {
         return Ok(Vec::new());
     };
-    profile.wins = stats.win;
-    profile.losses = stats.lose;
-    let mut champions = stats.champion_stats;
-    champions.retain(|champion| champion.counts > 0);
+    if let Some(profile) = profile {
+        profile.wins = stats.win;
+        profile.losses = stats.lose;
+    }
+    let mut champions: Vec<_> = stats
+        .champion_stats
+        .into_iter()
+        .filter(|row| row.champion.counts > 0)
+        .map(|row| MostPlayed {
+            cs: row.minion_kill.saturating_add(row.neutral_minion_kill),
+            ..row.champion
+        })
+        .collect();
     champions.sort_by_key(|champion| (std::cmp::Reverse(champion.counts), champion.champion_id));
     Ok(champions)
 }
@@ -606,10 +766,14 @@ pub struct OpggPage {
 pub struct OpggGame {
     game_id: String,
     created_at: i64,
+    created_at_raw: String,
+    version: String,
     length_seconds: u32,
     queue_id: Option<u32>,
     win: Option<bool>,
     remake: bool,
+    average_tier: Option<String>,
+    average_tier_division: Option<u8>,
     me: OpggPlayer,
     players: Vec<OpggPlayer>,
 }
@@ -621,6 +785,7 @@ pub struct OpggPlayer {
     tag_line: String,
     puuid: String,
     profile_icon_id: u32,
+    summoner_level: Option<u32>,
     champion_id: u32,
     level: Option<u32>,
     team_key: String,
@@ -652,6 +817,7 @@ pub struct OpggPlayer {
     keyword: Option<String>,
     lp_change: Option<i32>,
     tier: Option<String>,
+    tier_division: Option<u8>,
 }
 
 #[derive(Deserialize)]
@@ -669,9 +835,14 @@ struct PageMeta {
 struct Game {
     id: String,
     created_at: String,
+    #[serde(default)]
+    meta_version: String,
     game_length_second: u32,
     queue_id: Option<u32>,
     is_opscore_active: Option<bool>,
+    is_remake: Option<bool>,
+    #[serde(default)]
+    average_tier_info: Option<TierInfo>,
     participants: Vec<Participant>,
 }
 
@@ -712,6 +883,9 @@ struct Summoner {
     tagline: Option<String>,
     puuid: Option<String>,
     profile_image_url: Option<String>,
+    // 소환사 레벨. 없거나 모양이 달라도 전적은 그대로 읽는다.
+    #[serde(default)]
+    level: serde_json::Value,
 }
 
 #[derive(Default, Deserialize)]
@@ -766,6 +940,9 @@ struct TierDiff {
 #[derive(Deserialize)]
 struct TierInfo {
     tier: Option<String>,
+    // 형식이 달라져도 전적 전체가 실패하지 않도록 값으로 받는다.
+    #[serde(default)]
+    division: Value,
 }
 
 impl From<Participant> for OpggPlayer {
@@ -782,6 +959,7 @@ impl From<Participant> for OpggPlayer {
             tag_line: summoner.tagline.unwrap_or_default(),
             puuid: summoner.puuid.unwrap_or_default(),
             profile_icon_id: icon_id(summoner.profile_image_url.as_deref()),
+            summoner_level: summoner.level.as_u64().and_then(|n| u32::try_from(n).ok()),
             champion_id: p.champion_id,
             level: p.stats.champion_level,
             team_key: p.team_key,
@@ -831,6 +1009,7 @@ impl From<Participant> for OpggPlayer {
             is_opscore_max_in_team: p.stats.is_opscore_max_in_team,
             keyword: p.stats.keyword,
             lp_change: p.tier_diff.and_then(|diff| diff.lp_change),
+            tier_division: p.tier_info.as_ref().and_then(|info| info.division.as_u64()).map(|d| d as u8),
             tier: p.tier_info.and_then(|info| info.tier),
         }
     }
@@ -922,7 +1101,9 @@ fn parse_page(body: Value, puuid: &str, cursor: Option<&str>) -> Result<OpggPage
             .iter()
             .position(|p| p.summoner.as_ref().and_then(|s| s.puuid.as_deref()) == Some(puuid))
             .ok_or(Error::Parse)?;
-        let remake = game.participants[index].stats.result.as_deref() == Some("REMAKE");
+        // 다시하기 판도 참가자 결과는 UNKNOWN으로 와서 게임의 is_remake를 함께 본다
+        let remake = game.is_remake == Some(true)
+            || game.participants[index].stats.result.as_deref() == Some("REMAKE");
         let mut players: Vec<_> = game
             .participants
             .into_iter()
@@ -937,10 +1118,18 @@ fn parse_page(body: Value, puuid: &str, cursor: Option<&str>) -> Result<OpggPage
         games.push(OpggGame {
             game_id: game.id,
             created_at: timestamp_ms(&game.created_at).ok_or(Error::Parse)?,
+            created_at_raw: game.created_at,
+            version: game.meta_version,
             length_seconds: game.game_length_second,
             queue_id: game.queue_id,
             win: players[index].win,
             remake,
+            average_tier_division: game
+                .average_tier_info
+                .as_ref()
+                .and_then(|info| info.division.as_u64())
+                .map(|d| d as u8),
+            average_tier: game.average_tier_info.and_then(|info| info.tier),
             me: players[index].clone(),
             players,
         });
@@ -948,8 +1137,234 @@ fn parse_page(body: Value, puuid: &str, cursor: Option<&str>) -> Result<OpggPage
     let next_cursor = page
         .meta
         .and_then(|meta| meta.last_game_created_at)
-        .filter(|next| !games.is_empty() && !next.is_empty() && Some(next.as_str()) != cursor);
+        .filter(|next| !next.is_empty() && Some(next.as_str()) != cursor);
     Ok(OpggPage { games, next_cursor })
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpggBuild {
+    items: Vec<BuildItemGroup>,
+    skill_order: Vec<String>,
+    skills: Vec<BuildSkill>,
+    runes: BuildRunes,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct BuildItemGroup {
+    minute: String,
+    events: Vec<BuildItemEvent>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BuildItemEvent {
+    item_id: u32,
+    amount: u32,
+    sold: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BuildSkill {
+    key: String,
+    image_url: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BuildRunes {
+    primary_style_id: u32,
+    sub_style_id: u32,
+    main: Vec<Vec<BuildRune>>,
+    sub: Vec<Vec<BuildRune>>,
+    shards: Vec<Vec<BuildRune>>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BuildRune {
+    id: u32,
+    image_url: String,
+    active: bool,
+}
+
+fn parse_build(body: &[u8]) -> Result<Option<OpggBuild>> {
+    let row = body
+        .split(|&byte| byte == b'\n')
+        .find_map(|line| line.strip_prefix(b"1:"))
+        .ok_or(Error::Parse)?;
+    let root: Value = serde_json::from_slice(row).map_err(|_| Error::Parse)?;
+    if root.is_null() {
+        return Ok(None);
+    }
+
+    let root = BuildValue {
+        root: &root,
+        value: &root,
+    };
+    let mut items = Vec::new();
+    for group in root.field("itemBuilds")?.array()? {
+        if let Some(group) = parse_build_item_group(group)? {
+            items.push(group);
+        }
+    }
+    let skill_builds = root.field("skillBuilds")?;
+    let rune_build = root.field("runeBuild")?;
+    Ok(Some(OpggBuild {
+        items,
+        skill_order: skill_builds
+            .field("skillOrderList")?
+            .array()?
+            .map(BuildValue::string)
+            .collect::<Result<_>>()?,
+        skills: skill_builds
+            .field("skills")?
+            .array()?
+            .map(|skill| {
+                Ok(BuildSkill {
+                    key: skill.field("key")?.string()?,
+                    image_url: skill.field("image_url")?.image_url()?,
+                })
+            })
+            .collect::<Result<_>>()?,
+        runes: BuildRunes {
+            primary_style_id: rune_build
+                .field("primary_perk_style")?
+                .field("id")?
+                .number()?,
+            sub_style_id: rune_build.field("perk_sub_style")?.field("id")?.number()?,
+            main: parse_build_rune_rows(rune_build.field("main_runes")?)?,
+            sub: parse_build_rune_rows(rune_build.field("sub_runes")?)?,
+            shards: parse_build_rune_rows(rune_build.field("shards")?)?,
+        },
+    }))
+}
+
+fn parse_build_item_group(group: BuildValue<'_>) -> Result<Option<BuildItemGroup>> {
+    let mut minute = None;
+    let mut events = Vec::new();
+    for entry in group.array()? {
+        let sold = match entry.field("event")?.resolved()?.as_str() {
+            Some("ITEM_PURCHASED") => false,
+            Some("ITEM_SOLD") => true,
+            Some(_) => continue,
+            None => return Err(Error::Parse),
+        };
+        let entry_minute = entry
+            .field("minute")?
+            .resolved()?
+            .as_str()
+            .ok_or(Error::Parse)?;
+        minute.get_or_insert(entry_minute);
+        events.push(BuildItemEvent {
+            item_id: entry.field("item")?.field("id")?.number()?,
+            amount: entry.field("amount")?.number()?,
+            sold,
+        });
+    }
+    Ok(minute.map(|minute| BuildItemGroup {
+        minute: minute.to_owned(),
+        events,
+    }))
+}
+
+fn parse_build_rune_rows(value: BuildValue<'_>) -> Result<Vec<Vec<BuildRune>>> {
+    value
+        .array()?
+        .map(|row| {
+            row.array()?
+                .map(|rune| {
+                    Ok(BuildRune {
+                        id: rune.field("id")?.number()?,
+                        image_url: rune.field("image_url")?.image_url()?,
+                        active: rune
+                            .field("isActive")?
+                            .resolved()?
+                            .as_bool()
+                            .ok_or(Error::Parse)?,
+                    })
+                })
+                .collect()
+        })
+        .collect()
+}
+
+// Project the requested fields directly from the row, resolving references as they are read.
+#[derive(Clone, Copy)]
+struct BuildValue<'a> {
+    root: &'a Value,
+    value: &'a Value,
+}
+
+impl<'a> BuildValue<'a> {
+    fn resolved(self) -> Result<&'a Value> {
+        let mut remaining = MAX_BUILD_REFERENCE_STEPS;
+        resolve_build_reference(self.root, self.value, &mut remaining)
+    }
+
+    fn field(self, key: &str) -> Result<Self> {
+        let value = self.resolved()?.get(key).ok_or(Error::Parse)?;
+        Ok(Self { value, ..self })
+    }
+
+    fn array(self) -> Result<impl Iterator<Item = Self>> {
+        let values = self.resolved()?.as_array().ok_or(Error::Parse)?;
+        Ok(values.iter().map(move |value| Self { value, ..self }))
+    }
+
+    fn string(self) -> Result<String> {
+        self.resolved()?
+            .as_str()
+            .map(str::to_owned)
+            .ok_or(Error::Parse)
+    }
+
+    fn number(self) -> Result<u32> {
+        self.resolved()?
+            .as_u64()
+            .and_then(|number| u32::try_from(number).ok())
+            .ok_or(Error::Parse)
+    }
+
+    fn image_url(self) -> Result<String> {
+        let value = self.resolved()?;
+        let url = match value {
+            Value::Null => "",
+            Value::String(url) => url,
+            _ => return Err(Error::Parse),
+        };
+        Ok(if url.starts_with(BUILD_IMAGE_PREFIX) {
+            url.to_owned()
+        } else {
+            String::new()
+        })
+    }
+}
+
+fn resolve_build_reference<'a>(
+    root: &'a Value,
+    value: &'a Value,
+    remaining: &mut usize,
+) -> Result<&'a Value> {
+    let Some(path) = value.as_str().and_then(|s| s.strip_prefix("$1:")) else {
+        return Ok(value);
+    };
+    *remaining = remaining.checked_sub(1).ok_or(Error::Parse)?;
+    let mut target = root;
+    for segment in path.split(':') {
+        let node = resolve_build_reference(root, target, remaining)?;
+        target = match node {
+            Value::Array(values) => segment
+                .parse::<usize>()
+                .ok()
+                .and_then(|index| values.get(index)),
+            Value::Object(fields) => fields.get(segment),
+            _ => None,
+        }
+        .ok_or(Error::Parse)?;
+    }
+    resolve_build_reference(root, target, remaining)
 }
 
 #[cfg(test)]
@@ -959,7 +1374,7 @@ mod tests {
 
     fn sample_identity() -> Identity {
         let body = serde_json::from_str(include_str!("fixtures/opgg-summoner.json")).unwrap();
-        Identity::from_lookup(&body, &("비가 많이 내려요".into(), "kr1".into())).unwrap()
+        Identity::from_lookup(&body, &("sample player".into(), "kr1".into())).unwrap()
     }
 
     #[tokio::test]
@@ -1014,14 +1429,14 @@ mod tests {
     fn parses_profile_and_season_stats_into_the_ui_contract() {
         let mut profile = sample_identity().profile;
         let body = serde_json::from_str(include_str!("fixtures/opgg-most.json")).unwrap();
-        let most = parse_most(body, &mut profile).unwrap();
+        let most = parse_most(body, Some(&mut profile)).unwrap();
         assert_eq!(
             (profile.profile_icon_id, profile.summoner_level),
             (937, 308)
         );
         assert_eq!(
             (profile.game_name.as_str(), profile.tag_line.as_str()),
-            ("비가 많이 내려요", "KR1")
+            ("Sample Player", "KR1")
         );
         assert_eq!(
             (
@@ -1040,9 +1455,37 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&most[0]).unwrap(),
             json!({
-                "championId":111, "counts":15, "wins":7, "losses":8, "kills":25, "deaths":106, "assists":260
+                "championId":111, "counts":15, "wins":7, "losses":8, "kills":25, "deaths":106, "assists":260,
+                "cs":423, "gameLengthSecond":25103
             })
         );
+    }
+
+    #[test]
+    fn parses_empty_most_champions_data() {
+        assert!(parse_most(json!({"data": []}), None).unwrap().is_empty());
+        assert!(matches!(
+            parse_most(json!({"data": [1]}), None),
+            Err(Error::Parse)
+        ));
+    }
+
+    #[test]
+    fn parses_v3_most_champions_with_optional_cs_and_game_length() {
+        let body = json!({"data": {"my_champion_stats": [
+            {"id": 0, "play": 5},
+            {"id": 42, "play": 3, "win": 2, "lose": 1, "game_second": 3600,
+                "basic": {"kill": 10, "death": 4, "assist": 13, "cs": 400},
+                "extend": {"neutral_cs": 25}},
+            {"id": 51, "play": 2, "win": 1, "lose": 1,
+                "basic": {"kill": 5, "death": 2, "assist": 9}}
+        ]}});
+        let rows = parse_most(body, None).unwrap();
+        let totals: Vec<_> = rows
+            .iter()
+            .map(|row| (row.champion_id, row.cs, row.game_length_second))
+            .collect();
+        assert_eq!(totals, [(42, 425, 3600), (51, 0, 0)]);
     }
 
     #[test]
@@ -1051,7 +1494,7 @@ mod tests {
             serde_json::from_str(include_str!("fixtures/opgg-summoner.json")).unwrap();
         for tier in [Value::Null, json!(""), json!("UNRANKED")] {
             body["data"][0]["solo_tier_info"]["tier"] = tier;
-            let profile = Identity::from_lookup(&body, &("비가 많이 내려요".into(), "kr1".into()))
+            let profile = Identity::from_lookup(&body, &("sample player".into(), "kr1".into()))
                 .unwrap()
                 .profile;
             assert_eq!(
@@ -1120,6 +1563,100 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn parses_opgg_build_references_and_item_events() {
+        let row = json!({
+            "starterItems": [[{"id": 1055}]],
+            "itemAlias": "$1:starterItems:0",
+            "itemBuilds": [
+                [
+                    {"event": "ITEM_PURCHASED", "minute": "4분", "item": "$1:starterItems:0:0", "amount": 1},
+                    {"event": "ITEM_SOLD", "minute": "4분", "item": "$1:itemAlias:0", "amount": 2},
+                    {"event": "ITEM_UNDO"}
+                ],
+                [{"event": "ITEM_DESTROYED"}],
+                []
+            ],
+            "skillBuilds": {
+                "skills": [
+                    {"key": "Q", "image_url": "https://opgg-static.akamaized.net/synthetic-q.png"},
+                    {"key": "W", "image_url": "https://opgg-static.akamaized.net.invalid/synthetic-w.png"}
+                ],
+                "skillOrderList": ["$1:skillBuilds:skills:0:key", "W"]
+            },
+            "runeBuild": {
+                "primary_perk_style": {"id": 8000},
+                "perk_sub_style": {"id": 8100},
+                "main_runes": [[{"id": 8005, "image_url": "$1:skillBuilds:skills:0:image_url", "isActive": true}], [], [], []],
+                "sub_runes": [[], ["$1:runeBuild:main_runes:0:0"], []],
+                "shards": [[], [], [{"id": 5001, "image_url": "http://opgg-static.akamaized.net/shard.png", "isActive": false}]]
+            }
+        });
+        let flight = format!("0:{{}}\r\n1:{row}\r\n81:null\r\n");
+        let build = parse_build(flight.as_bytes()).unwrap().unwrap();
+        let json = serde_json::to_value(build).unwrap();
+        assert_eq!(
+            json,
+            json!({
+                "items": [{"minute": "4분", "events": [
+                    {"itemId": 1055, "amount": 1, "sold": false},
+                    {"itemId": 1055, "amount": 2, "sold": true}
+                ]}],
+                "skillOrder": ["Q", "W"],
+                "skills": [
+                    {"key": "Q", "imageUrl": "https://opgg-static.akamaized.net/synthetic-q.png"},
+                    {"key": "W", "imageUrl": ""}
+                ],
+                "runes": {
+                    "primaryStyleId": 8000,
+                    "subStyleId": 8100,
+                    "main": [[{"id": 8005, "imageUrl": "https://opgg-static.akamaized.net/synthetic-q.png", "active": true}], [], [], []],
+                    "sub": [[], [{"id": 8005, "imageUrl": "https://opgg-static.akamaized.net/synthetic-q.png", "active": true}], []],
+                    "shards": [[], [], [{"id": 5001, "imageUrl": "", "active": false}]]
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn opgg_build_null_row_has_no_build() {
+        assert!(
+            parse_build(b"0:{}\n81:{\"ignored\":true}\n1:null\n")
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn rejects_broken_opgg_build_rows() {
+        for body in [
+            "0:{}\n81:null\n",
+            "1:{\n",
+            "1:{}\n",
+            r#"1:{"itemBuilds":"$1:missing"}"#,
+            r#"1:{"itemBuilds":"$1:alias","alias":"$1:itemBuilds"}"#,
+        ] {
+            assert!(
+                matches!(parse_build(body.as_bytes()), Err(Error::Parse)),
+                "{body}"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a local OP.GG build flight sample"]
+    fn opgg_build_sample_from_file() {
+        let path = std::env::var_os("OPGG_BUILD_SAMPLE").expect("set OPGG_BUILD_SAMPLE");
+        let body = std::fs::read(path).expect("read OP.GG build sample");
+        let build = parse_build(&body)
+            .expect("parse OP.GG build sample")
+            .expect("build row");
+        assert!(!build.items.is_empty());
+        for rows in [&build.runes.main, &build.runes.sub, &build.runes.shards] {
+            assert!(rows.iter().any(|row| !row.is_empty()));
+        }
+    }
+
     fn sample_page() -> Value {
         json!({"data": [{
             "id": "m_eaDVNbCj-PJl0HG2MskNDjLMeO0tzpeHjxSn4RXwE=",
@@ -1135,10 +1672,10 @@ mod tests {
                     "trinket_item": 3364,
                     "spells": [12, 4],
                     "rune": {"primary_page_id": 8200, "primary_rune_id": 8230, "secondary_page_id": 8400},
-                    "summoner": {"puuid": "XbXYoWgmpJEwCvxzt9B5vtVZCf6HyqDKd1vSLULuOzKY22q2NMirjt3u75JjyUZumP7RMXU07pPNGQ", "game_name": "Hide on bush", "tagline": "KR1"},
+                    "summoner": {"puuid": "sample-puuid-one", "game_name": "Sample One", "tagline": "KR1"},
                     "stats": {"champion_level": 12, "kill": 7, "death": 4, "assist": 6, "minion_kill": 123, "neutral_minion_kill": 0, "result": "WIN", "op_score": 6.928, "op_score_rank": 4},
                     "tier_diff": {"lp_change": 19},
-                    "tier_info": {"tier": "CHALLENGER"}
+                    "tier_info": {"tier": "CHALLENGER", "division": 1}
                 },
                 {
                     "champion_id": 902,
@@ -1148,21 +1685,22 @@ mod tests {
                     "trinket_item": 3364,
                     "spells": [4, 7],
                     "rune": {"primary_page_id": 8200, "primary_rune_id": 8214, "secondary_page_id": 8400},
-                    "summoner": {"puuid": "r6KE9YbwSsSM9h4-O_5mwwT5oc3mHczaNJIJSa1KYZLA0MlWoXTOSAMt9Wr2DS6Q2bpM2AHqMbU2YQ", "game_name": "길가다가까까사달라고조르는이도윤", "tagline": "KR1"},
+                    "summoner": {"puuid": "sample-puuid-two", "game_name": "Sample Two", "tagline": "KR1"},
                     "stats": {"champion_level": 9, "kill": 0, "death": 2, "assist": 19, "minion_kill": 16, "neutral_minion_kill": 0, "result": "WIN", "op_score": 9.212, "op_score_rank": 1},
                     "tier_diff": null,
                     "tier_info": {"tier": "CHALLENGER"}
                 }
-            ]
+            ],
+            "average_tier_info": {"tier": "GRANDMASTER", "division": 1}
         }], "meta": {"first_game_created_at": "2026-10-17T01:53:14+09:00", "last_game_created_at": "2026-10-13T23:41:57+09:00"}})
     }
 
     #[test]
     fn parses_opgg_sample_for_the_searched_player() {
         let body = sample_page();
-        let lookup = json!({"data":[{"summoner_id": "4b4tvMrpRRDLvXAiQ_Vmh5yMOsD0R3GPGTUVfIanp1Httg", "puuid": "XbXYoWgmpJEwCvxzt9B5vtVZCf6HyqDKd1vSLULuOzKY22q2NMirjt3u75JjyUZumP7RMXU07pPNGQ", "game_name": "Hide on bush", "tagline": "KR1"}]});
+        let lookup = json!({"data":[{"summoner_id": "sample-summoner-one", "puuid": "sample-puuid-one", "game_name": "Sample One", "tagline": "KR1"}]});
         let identity =
-            Identity::from_lookup(&lookup, &("hide on bush".into(), "kr1".into())).unwrap();
+            Identity::from_lookup(&lookup, &("sample one".into(), "kr1".into())).unwrap();
         let page = parse_page(body.clone(), &identity.profile.puuid, None).unwrap();
         assert_eq!(
             page.next_cursor.as_deref(),
@@ -1175,6 +1713,10 @@ mod tests {
             (Some(420), 1011, Some(true))
         );
         assert_eq!(game.players.len(), 2);
+        assert_eq!(
+            (game.average_tier.as_deref(), game.average_tier_division),
+            (Some("GRANDMASTER"), Some(1))
+        );
         let me = &game.me;
         assert_eq!((me.champion_id, me.level, me.cs), (3, Some(12), 123));
         assert_eq!((me.kills, me.deaths, me.assists), (7, 4, 6));
@@ -1193,6 +1735,7 @@ mod tests {
         assert_eq!(me.placement, None);
         assert!(me.augments.is_empty());
         assert_eq!(me.tier.as_deref(), Some("CHALLENGER"));
+        assert_eq!(me.tier_division, Some(1));
         let mut body = body;
         let second = &mut body["data"][0]["participants"][1];
         second["stats"]["result"] = json!("LOSE");
@@ -1237,8 +1780,16 @@ mod tests {
                 }
             ]
         }]});
+        let old_page = parse_page(body.clone(), "synthetic-player", None).unwrap();
+        assert_eq!(old_page.games[0].version, "");
+
+        let mut body = body;
+        body["data"][0]["meta_version"] = json!("16.20");
+        body["data"][0]["version"] = json!("16.20.824.8524");
         let page = parse_page(body, "synthetic-player", None).unwrap();
         let game = serde_json::to_value(&page.games[0]).unwrap();
+        assert_eq!(game["version"], "16.20");
+        assert_eq!(game["createdAtRaw"], "2026-01-01T00:00:00Z");
         assert_eq!(game["me"]["placement"], 6);
         assert_eq!(game["me"]["augments"], json!([316, 205, 301, 1325]));
         assert_eq!(game["players"][0]["placement"], 6);
@@ -1327,20 +1878,26 @@ mod tests {
             let page = parse_page(body, &puuid, None).unwrap();
             assert_eq!((page.games[0].win, page.games[0].remake), (None, remake));
         }
+        let mut body = sample_page();
+        body["data"][0]["is_remake"] = json!(true);
+        let participant = &mut body["data"][0]["participants"][0];
+        participant["stats"]["result"] = json!("UNKNOWN");
+        let puuid = participant["summoner"]["puuid"].as_str().unwrap().to_owned();
+        let page = parse_page(body, &puuid, None).unwrap();
+        assert_eq!((page.games[0].win, page.games[0].remake), (None, true));
     }
 
     #[test]
     fn handles_empty_page_and_missing_target() {
-        assert!(
-            parse_page(
-                json!({"data":[],"meta":{"last_game_created_at":"old"}}),
-                "id",
-                None
-            )
-            .unwrap()
-            .next_cursor
-            .is_none()
-        );
+        // 게임이 없어도 새 커서는 남기고, 요청한 커서가 그대로 오면 끝으로 본다
+        let empty = json!({"data":[],"meta":{"last_game_created_at":"old"}});
+        let next = |cursor| {
+            parse_page(empty.clone(), "id", cursor)
+                .unwrap()
+                .next_cursor
+        };
+        assert_eq!(next(None).as_deref(), Some("old"));
+        assert!(next(Some("old")).is_none());
         assert!(matches!(
             parse_page(sample_page(), "missing", None),
             Err(Error::Parse)

@@ -1,6 +1,7 @@
 import { AugmentTooltip } from './Arena';
 import type { GameData } from './api/tierApi';
 import ghostPoro from './assets/emote-ghost-poro.png';
+import emptyEmote from './assets/emote-empty.png';
 import bottomIcon from './assets/lanes/bottom.svg';
 import jungleIcon from './assets/lanes/jungle.svg';
 import midIcon from './assets/lanes/middle.svg';
@@ -19,6 +20,9 @@ const lanes = [
 ] as const;
 
 const laneIcons = [topIcon, jungleIcon, midIcon, bottomIcon, supportIcon];
+
+// 밴을 안 한 칸에 쓰는 클라이언트 기본 아이콘.
+const noBanIcon = 'https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/champion-icons/-1.png';
 
 const teams = {
   blue: { id: 100, label: '블루 팀' },
@@ -188,7 +192,7 @@ function TeamHeader({ side, data, snapshot }: { side: keyof typeof teams; data?:
               <strong className="counter-tooltip-heading">{championId === -1 ? '밴 없음' : championName(championId, data)}</strong>
             }>
               {championId === -1
-                ? <span className="build-sr-only">밴 없음</span>
+                ? <img className="match-champion" src={noBanIcon} alt="밴 없음" width={32} height={32} decoding="async" />
                 : <MatchChampion id={championId} data={data} label />}
             </AugmentTooltip>
           ))}
@@ -214,8 +218,11 @@ function Player({ player, data, info, isSelf, onSearch }: { player: InGamePartic
   const side = player.teamId === 100 ? 'blue' : 'red';
   const { tier, rank, lp, psScore, mainLane, mainLanes, ganked, turrets, seasonStat, championStat, matchResults } = info;
   const champion = player.championId == null ? '챔피언 정보 없음' : championName(player.championId, data);
-  const kda = championStat?.kda == null ? null : Math.round(championStat.kda);
+  const kda = championStat?.kda == null ? null : championStat.kda.toFixed(2);
   const winrate = championStat?.winrate == null ? null : Math.round(championStat.winrate);
+  // 승률이 없으면 빈 자리를 두지 않고 게임 수를 LP 바로 옆에 붙인다.
+  const games = seasonStat?.count ?? null;
+  const seasonRate = games && seasonStat?.winrate != null ? Math.round(seasonStat.winrate) : null;
   const wins = matchResults.filter(match => match.win).length;
   // matchResults는 오래된 판부터라 뒤에서부터 센다.
   const lastWin = matchResults[matchResults.length - 1]?.win;
@@ -232,39 +239,42 @@ function Player({ player, data, info, isSelf, onSearch }: { player: InGamePartic
   const laneIcon = mainLane == null ? undefined : laneIcons[mainLane];
   const [riotName, riotTag] = player.riotId.split('#');
   const search = riotName && riotTag && onSearch ? () => onSearch(riotName, riotTag) : undefined;
+  // 이름을 숨긴 선수는 riotId 자리에 '#' 없는 영어 챔피언 이름이 온다. 한글 챔피언 이름으로 바꿔 보여준다.
+  const displayName = riotTag ? player.riotId : champion;
 
   return (
-    <article className={`ingame-player ingame-${side}`} aria-label={`${player.riotId}${isSelf ? ' (조회한 소환사)' : ''}`}>
+    <article className={`ingame-player ingame-${side}`} aria-label={`${displayName}${isSelf ? ' (조회한 소환사)' : ''}`}>
       <div className="ingame-player-info">
         <div className="ingame-identity">
           <strong className="ingame-tier-badge" data-tier={tier}>{shortRank(tier, rank)}</strong>
           <AugmentTooltip anchorClassName={`ingame-name${search ? ' is-link' : ''}`} onClick={search} text={
-            <strong className="counter-tooltip-heading">{player.riotId}</strong>
+            <strong className="counter-tooltip-heading">{displayName}</strong>
           }>
-            <strong data-self={isSelf}>{player.riotId}</strong>
+            <strong data-self={isSelf}>{displayName}</strong>
           </AugmentTooltip>
-          <span className="ingame-lp">{lp == null ? '—' : lp + 'LP'}</span>
-          <span className="ingame-season">{seasonStat?.count
-            ? <><b>{seasonStat.winrate == null ? '—' : Math.round(seasonStat.winrate) + '%'}</b> {seasonStat.count.toLocaleString()} 게임</>
-            : seasonStat?.count === 0 ? '0 게임' : '—'}</span>
+          <span className={`ingame-lp${seasonRate == null ? ' is-wide' : ''}`}>
+            {lp == null ? '—' : lp + 'LP'}
+            {seasonRate == null && <span className="ingame-season">{games == null ? '—' : `${games.toLocaleString()} 게임`}</span>}
+          </span>
+          {seasonRate != null && <span className="ingame-season"><b>{seasonRate}%</b> {games!.toLocaleString()} 게임</span>}
         </div>
         <div className="ingame-rank">
-          {laneIcon && <span className="ingame-main-lane" role="img" aria-label={`주 라인 ${lanes[mainLane!]?.label}`}>
-            <span className="lane-icon" style={{ maskImage: `url("${laneIcon}")` }} />
-          </span>}
-          <div className="ingame-tags" aria-label="선수 태그" role="group">
+          {tags.length > 0 && <div className="ingame-tags" aria-label="선수 태그" role="group">
             {tags.map(({ label, tone }) => <span key={label} className={`ingame-tag is-${tone}`}>{label}</span>)}
-          </div>
+          </div>}
         </div>
       </div>
       <div className="ingame-stats">
         <span className="ingame-kda" data-hot={winrate != null && winrate >= 60}>
-          <span data-tier={Math.min(5, kda ?? 0)}>{kda ?? '—'} KDA</span>
+          <span data-tier={Math.min(5, Math.floor(Number(kda ?? 0)))}>{kda ?? '—'} KDA</span>
           <b>{winrate == null ? '—' : winrate + '%'}</b>
         </span>
         <span>{champion} {championStat?.count == null ? '—' : championStat.count.toLocaleString() + ' 게임'}</span>
       </div>
       <div className="ingame-history" role="group" aria-label="최근 10판">
+        {laneIcon && <span className="ingame-main-lane" role="img" aria-label={`주 라인 ${lanes[mainLane!]?.label}`}>
+          <span className="lane-icon" style={{ maskImage: `url("${laneIcon}")` }} />
+        </span>}
         <div className="ingame-history-icons">
           {/* 데이터는 오래된 판부터라 뒤집어 최신 판을 앞에 둠 */}
           {[...matchResults].reverse().map(({ championId, win }, index) => (
@@ -315,15 +325,102 @@ function GameLine({ snapshot, minutes }: { snapshot: InGameSnapshot; minutes: nu
   );
 }
 
+// 불러오는 동안 실제 화면과 같은 틀을 보여 줘서 데이터가 와도 자리가 밀리지 않게 한다.
+function Bone({ shape = 'bar', width, height }: { shape?: 'bar' | 'circle' | 'block'; width?: string; height?: string }) {
+  return <span className={`skeleton skeleton-${shape}`} style={{ width, height }} />;
+}
+
+function InGameSkeleton() {
+  const score = (side: keyof typeof teams) => (
+    <div className={`ingame-score ingame-${side} ingame-skeleton-score`}><Bone width="1.75rem" height="1rem" /></div>
+  );
+  const teamHeader = (side: keyof typeof teams) => (
+    <div className={`ingame-team-header ingame-${side}`}>
+      <h2>
+        <strong className="ingame-team-name">{teams[side].label}</strong>
+        <span className="ingame-average"><span>평균 티어</span><Bone width="4rem" /></span>
+      </h2>
+      <div className="ingame-prediction is-skeleton" />
+      <div className="ingame-team-details">
+        <div className="ingame-bans">
+          <span className="ingame-ban-label">BAN</span>
+          {lanes.map(lane => <Bone key={lane.id} shape="circle" width="1.875rem" height="1.875rem" />)}
+        </div>
+        <div className="ingame-damage">
+          <div className="ingame-damage-bar"><Bone width="100%" height="100%" /></div>
+          <div className="ingame-damage-labels">{damageTypes.map(({ key }) => <Bone key={key} width="3rem" />)}</div>
+        </div>
+      </div>
+    </div>
+  );
+  const player = (side: keyof typeof teams) => (
+    <div className={`ingame-player ingame-${side}`}>
+      <div className="ingame-player-info ingame-skeleton-lines">
+        <Bone width="7rem" height="0.875rem" />
+        <Bone width="9rem" />
+        <Bone width="3.5rem" />
+      </div>
+      <div className="ingame-stats ingame-skeleton-lines"><Bone width="4.5rem" /><Bone width="5.5rem" /></div>
+      <div className="ingame-history">
+        <div className="ingame-history-icons">
+          {Array.from({ length: 10 }, (_, index) => <Bone key={index} shape="block" width="1.1rem" height="1.1rem" />)}
+        </div>
+      </div>
+      <div className="ingame-loadout">
+        {(['spells', 'runes'] as const).map(kind => (
+          <div key={kind} className={`ingame-${kind}`}>
+            {[0, 1].map(index => <Bone key={index} shape={kind === 'runes' ? 'circle' : 'block'} width="1.375rem" height="1.375rem" />)}
+          </div>
+        ))}
+      </div>
+      <div className="ingame-champion">
+        <span className="ingame-skeleton-portrait"><Bone shape="circle" width="3.5rem" height="3.5rem" /></span>
+        <span className="ingame-record"><Bone width="2.5rem" /></span>
+      </div>
+    </div>
+  );
+  const graph = <div className="ingame-graph"><span className="skeleton skeleton-block ingame-skeleton-graph" /></div>;
+  return (
+    <section className="ingame-info" aria-label="인게임 정보" aria-busy="true">
+      <span className="build-sr-only" role="status">인게임 정보를 불러오는 중입니다.</span>
+      <header className="ingame-header" aria-hidden="true">
+        <div className="ingame-grid ingame-summary">
+          {teamHeader('blue')}
+          <div className="ingame-team-power">{graph}</div>
+          {teamHeader('red')}
+        </div>
+      </header>
+      <div className="ingame-roster" aria-hidden="true">
+        <div className="ingame-grid ingame-column-headings">
+          <div className="ingame-matchup"><span>PS Score</span><h2>챔피언 파워 그래프</h2><span>PS Score</span></div>
+        </div>
+        {lanes.map(lane => (
+          <section key={lane.id}>
+            <div className="ingame-grid ingame-row">
+              {player('blue')}
+              <div className="ingame-matchup">
+                {score('blue')}
+                <div className="ingame-lane-power">{graph}</div>
+                {score('red')}
+              </div>
+              {player('red')}
+            </div>
+          </section>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function InGameInfo({ gameData: data, state, onRetry, onRedetect, redetecting, onSearch }: {
   gameData?: GameData; state: InGameState; onRetry: () => void;
   onRedetect: () => void; redetecting: boolean; onSearch?: (name: string, tag: string) => void;
 }) {
   if (state.status === 'idle') {
     return <section className="live-page" role="status">
-      <img className="live-ghost" src={ghostPoro} alt="" width={120} height={120} decoding="async" onError={event => { event.currentTarget.hidden = true; }} />
+      <img src={emptyEmote} alt="" width={120} height={120} decoding="async" onError={event => { event.currentTarget.hidden = true; }} />
       <h1>현재 게임 중이 아닙니다</h1>
-      <p>게임이 시작되면 인게임 정보가 여기에 열려요.</p>
+      <p>소환사의 협곡 게임이 시작되면 인게임 정보가 여기에 열려요.</p>
       <button type="button" disabled={redetecting} onClick={onRedetect}>
         <svg viewBox="0 0 24 24" width={14} height={14} fill="none" stroke="currentColor" strokeWidth={2.4}
           strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -335,9 +432,18 @@ export function InGameInfo({ gameData: data, state, onRetry, onRedetect, redetec
     </section>;
   }
   if (state.status !== 'ready') {
-    return <section className="match-status" role="status">
-      <p>{state.status === 'loading' ? '인게임 정보를 불러오는 중입니다.' : '인게임 정보를 불러오지 못했습니다.'}</p>
-      {state.status === 'failed' && <button type="button" className="match-button" onClick={onRetry}>다시 시도</button>}
+    if (state.status === 'loading') return <InGameSkeleton />;
+    return <section className="live-page" role="status">
+      <img className="live-ghost" src={ghostPoro} alt="" width={120} height={120} decoding="async" onError={event => { event.currentTarget.hidden = true; }} />
+      <h1>인게임 정보를 불러오지 못했습니다</h1>
+      <button type="button" onClick={onRetry}>
+        <svg viewBox="0 0 24 24" width={14} height={14} fill="none" stroke="currentColor" strokeWidth={2.4}
+          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
+          <path d="M21 3v5h-5" />
+        </svg>
+        다시 시도
+      </button>
     </section>;
   }
   const { snapshot, selfPuuid } = state.result;

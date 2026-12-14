@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { markChanged, skillKey } from './PatchHistory';
-import { SummonerSuggest, useSuggestPresence, useSummonerSuggest } from './SummonerSuggest';
+import { MatchProfileIcon } from './MatchSearchAssets';
+import { homeSummoners, SummonerSuggest, summonerHistoryChange, useSuggestPresence, useSummonerSuggest } from './SummonerSuggest';
 import { parseRiotId } from './api/matchSearchApi';
 import { mockTierApi } from './api/mockTierApi';
 import { openOfficialPatchNotes, tauriTierApi } from './api/tauriTierApi';
@@ -8,6 +9,7 @@ import { tierCacheKey, useCachedTierQuery } from './api/tierCache';
 import type { PatchNoteChange } from './api/tierApi';
 import { portraitUrl, recoverPortrait } from './portrait';
 import { useIcons } from './augmentIcons';
+import { loadHomeArtPick } from './homeArtPick';
 
 const TABS = [
   { key: 'champions', label: '챔피언' },
@@ -75,7 +77,9 @@ function splitAugments(changes: PatchNoteChange[], aram: boolean) {
   });
 }
 
-function HomePatchNotes() {
+type OpenChampion = (championId: number, name: string, button: HTMLButtonElement) => void;
+
+function HomePatchNotes({ onOpenChampion }: { onOpenChampion?: OpenChampion }) {
   const id = useId();
   const [tab, setTab] = useState(0);
   // 처음에는 비워 두어 첫 화면에서는 움직이지 않는다.
@@ -99,6 +103,32 @@ function HomePatchNotes() {
       공식 패치노트 보기 <span aria-hidden="true">↗</span>
     </a>
   );
+
+  function noteList(list: (PatchNoteChange & { mode?: string })[]) {
+    const key = TABS[tab]?.key;
+    return (
+      <ul className="home-notes-list">
+        {list.map((change, changeIndex) => {
+          const icon = change.entityId == null ? undefined
+            : key === 'items' ? itemIcons?.get(change.entityId)?.src
+              : key === 'arenaAram' ? augmentIcons?.get(change.entityId)?.src : undefined;
+          // 버프·너프 묶음 안에서는 제목이 같은 말을 하므로 배지를 뺀다.
+          const grouped = key === 'arenaAram' && (change.type === 'buff' || change.type === 'nerf');
+          return (
+            <li className="home-note" key={`${change.title}-${changeIndex}`}>
+              <div className="home-note-heading">
+                {icon && <img className="home-note-icon" src={icon} alt="" width={32} height={32}
+                  onError={(event) => { event.currentTarget.hidden = true; }} />}
+                {!grouped && <span className="patch-label" data-label={change.type}>{patchLabel(change.type)}</span>}
+                <h3>{change.title || '패치 변경 사항'}{change.mode && <small> ({change.mode})</small>}</h3>
+              </div>
+              {change.summary && <p>{change.summary}</p>}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
 
   function moveTab(event: KeyboardEvent<HTMLButtonElement>) {
     let next: number;
@@ -141,34 +171,26 @@ function HomePatchNotes() {
             <div key={key} id={`${id}-panel-${index}`} role="tabpanel"
               aria-labelledby={`${id}-tab-${index}`} hidden={tab !== index} tabIndex={0} data-slide={slide}>
               {tab === index && (items.length ? key === 'champions' || key === 'classic' ? (
-                <HomeChampionChanges changes={items} />
+                <HomeChampionChanges changes={items} onOpenChampion={key === 'champions' ? onOpenChampion : undefined} />
               ) : (
-                (key === 'arenaAram' ? [
-                  { label: '칼바람', list: splitAugments(items, true) },
-                  { label: '아레나', list: splitAugments(items, false) },
-                ].filter(({ list }) => list.length) : [{ label: '', list: items }]).map(({ label, list }) => (
-                  <section className="home-notes-section" key={label}>
-                    {label && <h4>{label}</h4>}
-                    <ul className="home-notes-list">
-                      {list.map((change, changeIndex) => {
-                        const icon = change.entityId == null ? undefined
-                          : key === 'items' ? itemIcons?.get(change.entityId)?.src
-                            : key === 'arenaAram' ? augmentIcons?.get(change.entityId)?.src : undefined;
-                        return (
-                          <li className="home-note" key={`${change.title}-${changeIndex}`}>
-                            <div className="home-note-heading">
-                              {icon && <img className="home-note-icon" src={icon} alt="" width={32} height={32}
-                                onError={(event) => { event.currentTarget.hidden = true; }} />}
-                              <span className="patch-label" data-label={change.type}>{patchLabel(change.type)}</span>
-                              <h3>{change.title || '패치 변경 사항'}</h3>
+                <section className="home-notes-section">
+                    {key !== 'arenaAram' ? noteList(items) : (
+                      <div className="home-note-groups">
+                        {CHAMPION_GROUPS.map(({ kind, label: groupLabel }) => {
+                          const group = [
+                            ...splitAugments(items, true).map((change) => ({ ...change, mode: '칼바람' })),
+                            ...splitAugments(items, false).map((change) => ({ ...change, mode: '아레나' })),
+                          ].filter(({ type }) => (type === 'buff' || type === 'nerf' ? type : 'other') === kind);
+                          return group.length > 0 && (
+                            <div className="home-champion-group" data-kind={kind} key={kind}>
+                              <h3 className="home-champion-heading">{groupLabel} <em>{group.length}</em></h3>
+                              {noteList(group)}
                             </div>
-                            {change.summary && <p>{change.summary}</p>}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </section>
-                ))
+                          );
+                        })}
+                      </div>
+                    )}
+                </section>
               ) : <p className="home-empty">이 분류에 변경 사항이 없습니다.</p>)}
             </div>
             );
@@ -203,7 +225,8 @@ const CHAMPION_GROUPS = [
   { kind: 'other', label: '변경', badge: '' },
 ] as const;
 
-function HomeChampionCell({ change, championId, badge, loading }: {
+function HomeChampionCell({ change, championId, badge, loading, onOpen }: {
+  onOpen?: OpenChampion;
   change: PatchNoteChange;
   championId?: number;
   loading?: boolean;
@@ -269,6 +292,8 @@ function HomeChampionCell({ change, championId, badge, loading }: {
   return (
     <div className="home-champion-cell">
       <button type="button" className="home-champion-button" aria-describedby={hasTooltip ? tooltipId : undefined}
+        data-champion-id={championId} data-static={onOpen && championId !== undefined ? undefined : ''}
+        onClick={onOpen && championId !== undefined ? event => onOpen(championId, name, event.currentTarget) : undefined}
         onMouseEnter={positionTooltip} onFocus={positionTooltip}>
         <span className="home-champion-portrait" aria-hidden="true">
           {championId !== undefined && championId !== failedId ? (
@@ -323,7 +348,7 @@ function HomeChampionCell({ change, championId, badge, loading }: {
   );
 }
 
-function HomeChampionChanges({ changes }: { changes: PatchNoteChange[] }) {
+function HomeChampionChanges({ changes, onOpenChampion }: { changes: PatchNoteChange[]; onOpenChampion?: OpenChampion }) {
   const [nameIds, setNameIds] = useState<Map<string, number>>();
   useEffect(() => {
     let active = true;
@@ -349,7 +374,7 @@ function HomeChampionChanges({ changes }: { changes: PatchNoteChange[] }) {
           <div className="home-champion-grid">
             {groups[kind].map((change, index) => (
               <HomeChampionCell key={`${change.title}-${index}`} change={change}
-                championId={nameIds?.get(change.title.trim())} badge={badge} loading={!nameIds} />
+                championId={nameIds?.get(change.title.trim())} badge={badge} loading={!nameIds} onOpen={onOpenChampion} />
             ))}
           </div>
         </section>
@@ -402,7 +427,8 @@ async function takeSplash(): Promise<string> {
   refillSplashPool();
   return url || pickSkinSplash();
 }
-refillSplashPool();
+// 고른 일러스트가 있으면 무작위 스플래시를 미리 받지 않는다.
+if (!loadHomeArtPick()) refillSplashPool();
 
 function canLoad(url: string): Promise<boolean> {
   return new Promise(resolve => {
@@ -413,22 +439,37 @@ function canLoad(url: string): Promise<boolean> {
   });
 }
 
-export function Home({ onSearch }: { onSearch?: (name: string, tag: string) => void } = {}) {
+export function Home({ onSearch, onOpenChampion }: {
+  onSearch?: (name: string, tag: string) => void;
+  onOpenChampion?: OpenChampion;
+} = {}) {
   const { query, clear, inputProps, listProps } = useSummonerSuggest(onSearch);
   const suggest = useSuggestPresence(listProps);
   const riotId = parseRiotId(query);
   const valid = riotId !== undefined;
+  const [summoners, setSummoners] = useState(homeSummoners);
+  useEffect(() => {
+    const refresh = () => setSummoners(homeSummoners());
+    window.addEventListener(summonerHistoryChange, refresh);
+    refresh();
+    return () => window.removeEventListener(summonerHistoryChange, refresh);
+  }, []);
   const [splash, setSplash] = useState('');
-  useEffect(() => { let alive = true; void takeSplash().then(url => { if (alive) setSplash(url); }); return () => { alive = false; }; }, []);
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const saved = loadHomeArtPick()?.splash;
+      const url = saved && await canLoad(saved) ? saved : await takeSplash();
+      if (alive) setSplash(url);
+    })();
+    return () => { alive = false; };
+  }, []);
   return (
     <section className="home-page" aria-label="홈">
       {splash && <div className="home-backdrop" style={{ backgroundImage: `url(${splash})` }} aria-hidden="true" />}
       <div className="home-hero">
-        <h1>전적 검색</h1>
         <form className="home-search" onSubmit={(event) => { event.preventDefault(); if (riotId) onSearch?.(riotId.name, riotId.tag); }}>
-          <div className="home-region"><span>한국</span>
-            <svg viewBox="0 0 10 6" width={9} height={6} aria-hidden="true"><path d="M0 0h10L5 6z" fill="currentColor" /></svg>
-          </div>
+          <div className="home-region"><span>한국</span></div>
           <input {...inputProps} spellCheck={false} autoComplete="off"
             placeholder="플레이어 이름 + #태그라인" aria-label="플레이어 이름과 태그라인" />
           {query && <button type="button" className="home-clear" aria-label="지우기" onClick={clear}>
@@ -441,9 +482,22 @@ export function Home({ onSearch }: { onSearch?: (name: string, tag: string) => v
           </button>
           {suggest.props && <SummonerSuggest {...suggest.props} leaving={suggest.leaving} />}
         </form>
-        <p className="home-hint">{query && !valid ? '이름과 태그를 #으로 나눠 입력해 주세요. 예: 포롤#KR1' : ' '}</p>
+        {query && !valid
+          ? <p className="home-hint">이름과 태그를 #으로 나눠 입력해 주세요. 예: 포롤#KR1</p>
+          : <div className="home-recent" aria-label="즐겨찾기 및 최근 검색">
+            {summoners.map(({ key, name, tag, favorite, meta }) => (
+              <div className="home-recent-chip" key={key}>
+                <button type="button" className="home-recent-search" onClick={() => onSearch?.(name, tag)}>
+                  {meta && <MatchProfileIcon key={meta.iconId} id={meta.iconId} />}
+                  <span className="home-recent-name">{name}</span>
+                  <small>#{tag}</small>
+                  {favorite && <span className="home-recent-star" role="img" aria-label="즐겨찾기">★</span>}
+                </button>
+              </div>
+            ))}
+          </div>}
       </div>
-      <HomePatchNotes />
+      <HomePatchNotes onOpenChampion={onOpenChampion} />
     </section>
   );
 }

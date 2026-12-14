@@ -19,6 +19,7 @@ export type OpggPlayer = {
   tagLine: string;
   puuid: string;
   profileIconId: number;
+  summonerLevel: number | null;
   championId: number;
   level: number | null;
   teamKey: string;
@@ -50,17 +51,42 @@ export type OpggPlayer = {
   keyword?: string | null;
   lpChange: number | null;
   tier: string | null;
+  tierDivision?: number | null;
 };
 
 export type OpggGame = {
   gameId: string;
+  version: string;
   createdAt: number;
+  createdAtRaw: string;
   lengthSeconds: number;
   queueId: number | null;
   win: boolean | null;
   remake: boolean;
+  averageTier?: string | null;
+  averageTierDivision?: number | null;
   me: OpggPlayer;
   players: OpggPlayer[];
+};
+
+export type Rune = { id: number; imageUrl: string; active: boolean };
+
+export type OpggBuild = {
+  items: { minute: string; events: { itemId: number; amount: number; sold: boolean }[] }[];
+  skillOrder: string[];
+  skills: { key: string; imageUrl: string }[];
+  runes: { primaryStyleId: number; subStyleId: number; main: Rune[][]; sub: Rune[][]; shards: Rune[][] };
+};
+
+export type FowLpGame = {
+  startedAt: number;
+  endedAt: number;
+  championId: number;
+  queueId: number;
+  kills: number;
+  deaths: number;
+  assists: number;
+  lpChange: number;
 };
 
 export type OpggPage = { games: OpggGame[]; nextCursor: string | null };
@@ -89,16 +115,22 @@ export type SummonerSearch = {
     losses: number | null;
     updatedAt: string | null;
   };
-  mostPlayed: {
-    championId: number;
-    kills: number;
-    deaths: number;
-    assists: number;
-    counts: number;
-    wins: number;
-    losses: number;
-  }[];
+  mostPlayed: MostPlayedChampion[];
 };
+
+export type MostPlayedChampion = {
+  championId: number;
+  kills: number;
+  deaths: number;
+  assists: number;
+  counts: number;
+  wins: number;
+  losses: number;
+  cs: number;
+  gameLengthSecond: number;
+};
+
+export type MostPlayedQueue = 'RANKED' | 'SOLORANKED' | 'FLEXRANKED';
 
 export type LpPoint = { createdAt: string; tier: string; division: number | null; lp: number };
 export type FlexRank = { tier: string | null; rank: string | null; leaguePoints: number | null; wins: number; losses: number };
@@ -106,10 +138,15 @@ export type LpHistoryKind = 'DAY' | 'WEEK' | 'MONTH';
 
 export const matchSearchApi = {
   flexRank: (riotId: RiotId) => invoke<FlexRank | null>('search_flex_rank', { ...riotId }),
+  mostChampions: (riotId: RiotId, gameType: MostPlayedQueue) =>
+    invoke<MostPlayedChampion[]>('search_most_champions', { ...riotId, gameType }),
+  fowLp: (riotId: RiotId) => invoke<FowLpGame[]>('search_fow_lp', { ...riotId }),
   lpHistory: (riotId: RiotId, kind: LpHistoryKind) => invoke<LpPoint[]>('search_lp_history', { ...riotId, kind }),
   suggest: (query: string) => invoke<SummonerSuggestion[]>('search_summoner_suggest', { query }),
-  opggGames: (riotId: RiotId, cursor: string | null = null) =>
-    invoke<OpggPage>('search_opgg_games', { ...riotId, cursor }),
+  opggGames: (riotId: RiotId, cursor: string | null = null, gameType = 'total') =>
+    invoke<OpggPage>('search_opgg_games', { ...riotId, cursor, gameType }),
+  opggBuild: async (riotId: RiotId, args: { gameId: string; version: string; createdAt: string; puuid: string }) =>
+    '__TAURI_INTERNALS__' in window ? invoke<OpggBuild | null>('search_opgg_build', { ...riotId, ...args }) : null,
   summoner: (riotId: RiotId, refresh = false) => invoke<SummonerSearch>('search_summoner', { ...riotId, refresh }),
 };
 

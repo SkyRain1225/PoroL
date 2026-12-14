@@ -5,12 +5,15 @@ use std::{
 };
 
 use data::{
+    fow_lp::{FowLp, FowLpGame},
     lolps_suggest::{LolpsSuggest, Suggestion, normalize_suggestion_query},
-    opgg_games::{self, OpggGames, OpggPage, SeasonTier, SummonerSearch, normalize_riot_id},
+    opgg_games::{
+        self, MostPlayed, OpggBuild, OpggGames, OpggPage, SeasonTier, SummonerSearch, normalize_riot_id,
+    },
 };
 use serde::Serialize;
 use tauri::State;
-use tokio::sync::{Mutex, OnceCell};
+use tokio::sync::{Mutex, OnceCell, RwLock};
 
 const SUMMONER_TTL: Duration = Duration::from_secs(600);
 const SUGGESTION_TTL: Duration = Duration::from_secs(60);
@@ -57,10 +60,14 @@ impl<K: Clone + Eq + Hash, V: Clone> Cache<K, V> {
     }
 }
 
+type MostChampionsCache = Cache<(String, String, String), Vec<MostPlayed>>;
+
 pub(crate) struct MatchSearchState {
     games: OnceCell<OpggGames>,
+    fow: OnceCell<Option<FowLp>>,
     summoners: Cache<(String, String), SummonerSearch>,
     seasons: Cache<(String, String), Vec<SeasonTier>>,
+    most_champions: RwLock<MostChampionsCache>,
     lolps: OnceCell<LolpsSuggest>,
     suggestions: Cache<String, Vec<Suggestion>>,
 }
@@ -69,8 +76,10 @@ impl Default for MatchSearchState {
     fn default() -> Self {
         Self {
             games: OnceCell::new(),
+            fow: OnceCell::new(),
             summoners: Cache::new(SUMMONER_TTL, 64),
             seasons: Cache::new(SUMMONER_TTL, 64),
+            most_champions: RwLock::new(Cache::new(SUMMONER_TTL, 64)),
             lolps: OnceCell::new(),
             suggestions: Cache::new(SUGGESTION_TTL, 128),
         }
@@ -145,9 +154,38 @@ pub(crate) async fn search_summoner(
             let seasons = client.past_seasons(&name, &tag).await.ok()?;
             Some(state.seasons.insert(key.clone(), seasons).await)
         });
+    if refresh == Some(true) {
+        let mut most_champions = state.most_champions.write().await;
+        most_champions
+            .entries
+            .get_mut()
+            .retain(|(name, tag, _), _| name != &key.0 || tag != &key.1);
+    }
     let mut summoner = summoner?;
     summoner.past_seasons = seasons.unwrap_or_default();
     Ok(state.summoners.insert(key, summoner).await)
+}
+
+#[tauri::command]
+pub(crate) async fn search_most_champions(
+    state: State<'_, MatchSearchState>,
+    name: String,
+    tag: String,
+    game_type: String,
+) -> Result<Vec<MostPlayed>, MatchSearchError> {
+    let (name, tag) = normalize_riot_id(&name, &tag)?;
+    let key = (name.to_lowercase(), tag.clone(), game_type.clone());
+    // Invalidation waits for in-flight fetches so they cannot cache pre-refresh results afterward.
+    let cache = state.most_champions.read().await;
+    if let Some(champions) = cache.get(&key).await {
+        return Ok(champions);
+    }
+    let client = state
+        .games
+        .get_or_try_init(|| async { OpggGames::new() })
+        .await?;
+    let champions = client.most_champions(&name, &tag, &game_type).await?;
+    Ok(cache.insert(key, champions).await)
 }
 
 impl From<opgg_games::Error> for MatchSearchError {
@@ -168,12 +206,49 @@ pub(crate) async fn search_opgg_games(
     name: String,
     tag: String,
     cursor: Option<String>,
+    game_type: Option<String>,
 ) -> Result<OpggPage, MatchSearchError> {
     let client = state
         .games
         .get_or_try_init(|| async { OpggGames::new() })
         .await?;
-    Ok(client.page(&name, &tag, cursor.as_deref()).await?)
+    Ok(client
+        .page(&name, &tag, cursor.as_deref(), game_type.as_deref())
+        .await?)
+}
+
+#[tauri::command]
+pub(crate) async fn search_opgg_build(
+    state: State<'_, MatchSearchState>,
+    name: String,
+    tag: String,
+    game_id: String,
+    version: String,
+    created_at: String,
+    puuid: String,
+) -> Result<Option<OpggBuild>, MatchSearchError> {
+    let client = state
+        .games
+        .get_or_try_init(|| async { OpggGames::new() })
+        .await?;
+    Ok(client
+        .build(&name, &tag, &game_id, &version, &created_at, &puuid)
+        .await?)
+}
+
+#[tauri::command]
+pub(crate) async fn search_fow_lp(
+    state: State<'_, MatchSearchState>,
+    name: String,
+    tag: String,
+) -> Result<Vec<FowLpGame>, MatchSearchError> {
+    let Ok((name, tag)) = normalize_riot_id(&name, &tag) else {
+        return Ok(Vec::new());
+    };
+    Ok(match state.fow.get_or_init(|| async { FowLp::new().ok() }).await {
+        Some(client) => client.games(&name, &tag).await,
+        None => Vec::new(),
+    })
 }
 
 #[tauri::command]

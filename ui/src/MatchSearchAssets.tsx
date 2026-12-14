@@ -57,6 +57,8 @@ const tiers: Record<string, string> = {
   CHALLENGER: '챌린저', UNRANKED: '언랭크',
 };
 
+export const tierCrest = (tier: string) => `https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-mini-crests/${tier.toLowerCase()}.svg`;
+
 export function rankName(tier: string | number | null, rank: string | number | null) {
   if (tier == null || tier === '' || tier === 'UNRANKED' || tier === 'unranked') return '언랭크';
   const name = tiers[String(tier).toUpperCase()] ?? String(tier);

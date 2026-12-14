@@ -1,15 +1,26 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { matchSearchApi, type FlexRank, type RiotId, type SummonerSearch } from './api/matchSearchApi';
+import { matchSearchApi, type FlexRank, type MostPlayedChampion, type MostPlayedQueue, type RiotId, type SummonerSearch } from './api/matchSearchApi';
 import type { GameData, TierApi } from './api/tierApi';
 import { useGameData } from './itemTooltip';
 import { championName, MatchChampion, MatchProfileIcon, rankName } from './MatchSearchAssets';
-import { GamePages } from './MatchSearchRow';
+import { GamePages, type OpenMatchChampion } from './MatchSearchRow';
 import { AugmentTooltip } from './Arena';
 import { MatchRequestStatus, useMatchRequest } from './MatchSearchRequest';
 import { FavoriteStar, rememberSummoner } from './SummonerSuggest';
 import { TierGraph } from './MatchTierGraph';
-import { MatchProfileSkeleton, MostPlayedSkeleton } from './Skeleton';
+import { MatchProfileSkeleton, MostPlayedRowsSkeleton, MostPlayedSkeleton } from './Skeleton';
+import ironEmblem from './assets/emblems/iron.png';
+import bronzeEmblem from './assets/emblems/bronze.png';
+import silverEmblem from './assets/emblems/silver.png';
+import goldEmblem from './assets/emblems/gold.png';
+import platinumEmblem from './assets/emblems/platinum.png';
+import emeraldEmblem from './assets/emblems/emerald.png';
+import diamondEmblem from './assets/emblems/diamond.png';
+import masterEmblem from './assets/emblems/master.png';
+import grandmasterEmblem from './assets/emblems/grandmaster.png';
+import challengerEmblem from './assets/emblems/challenger.png';
+import unrankedEmblem from './assets/emblems/unranked.png';
 
 function englishTier(tier: string | number | null) {
   const text = String(tier ?? '');
@@ -64,14 +75,12 @@ function updatedText(updatedAt: string | null, now: number) {
 
 function Profile({ summoner, data, refreshing, onRefresh, graphKey, onInGame }: { summoner: SummonerSearch; data?: GameData; refreshing: boolean; onRefresh: () => void; graphKey: number; onInGame: (id: RiotId) => void }) {
   const { profile } = summoner;
-  const wins = profile.wins ?? 0;
-  const losses = profile.losses ?? 0;
-  // 게임 중일 때만 인게임 버튼을 보인다. 프로필을 열 때와 전적 갱신 뒤에 한 번씩 확인한다.
+  // 협곡 게임 중일 때만 인게임 버튼을 켠다. 프로필을 열 때와 전적 갱신 뒤에 한 번씩 확인한다.
   const [playing, setPlaying] = useState(false);
   useEffect(() => {
     let cancelled = false;
-    invoke('ingame_snapshot', { riotId: { name: profile.gameName, tag: profile.tagLine } })
-      .then(result => { if (!cancelled) setPlaying(result != null); })
+    invoke<{ snapshot: { mapId: number | null } } | null>('ingame_snapshot', { riotId: { name: profile.gameName, tag: profile.tagLine } })
+      .then(result => { if (!cancelled) setPlaying(result?.snapshot.mapId === 11); })
       .catch(() => { if (!cancelled) setPlaying(false); });
     return () => { cancelled = true; };
   }, [profile.gameName, profile.tagLine, graphKey]);
@@ -80,10 +89,11 @@ function Profile({ summoner, data, refreshing, onRefresh, graphKey, onInGame }: 
   const [graphOpen, setGraphOpen] = useState(false);
   // 한 번 열면 남겨 둔다. 다시 열 때 새로 불러오지 않는다.
   const [graphMounted, setGraphMounted] = useState(false);
-  const [flex, setFlex] = useState<FlexRank | null>(null);
+  // undefined는 조회 중이거나 실패, null은 자유랭크 기록 없음.
+  const [flex, setFlex] = useState<FlexRank | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    setFlex(null);
+    setFlex(undefined);
     matchSearchApi.flexRank({ name: profile.gameName, tag: profile.tagLine }).then(value => { if (live) setFlex(value); }, () => {});
     return () => { live = false; };
   }, [profile.gameName, profile.tagLine]);
@@ -120,8 +130,8 @@ function Profile({ summoner, data, refreshing, onRefresh, graphKey, onInGame }: 
           </button>
           <button type="button" className="match-button match-tier-graph-toggle" aria-expanded={graphOpen}
             onClick={() => { setGraphMounted(true); setGraphOpen(!graphOpen); }}>티어 그래프</button>
-          {playing && <button type="button" className="match-button"
-            onClick={() => onInGame({ name: profile.gameName, tag: profile.tagLine })}>인게임</button>}
+          <button type="button" className="match-button match-ingame-button" disabled={!playing}
+            onClick={() => onInGame({ name: profile.gameName, tag: profile.tagLine })}>인게임</button>
         </div>
         <p className="match-refresh-status match-muted" role="status">
           {cooldown > 0 ? `갱신 가능 시간: ${cooldown >= 60 ? '1분' : `${cooldown}초`} 후` : updatedText(profile.updatedAt, now)}
@@ -131,27 +141,33 @@ function Profile({ summoner, data, refreshing, onRefresh, graphKey, onInGame }: 
     <div className="match-ranked">
       <div className="match-ranked-queue">
       <h2>솔로랭크</h2>
-      <strong className="match-ranked-title">
-        {typeof profile.tier === 'string' && profile.tier && <img className="match-ranked-crest" alt="" aria-hidden="true" width={28} height={28}
-          src={`https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-mini-crests/${profile.tier.toLowerCase()}.svg`}
-          onError={event => { event.currentTarget.style.display = 'none'; }} />}
-        {rankName(profile.tier, profile.rank)}{profile.leaguePoints != null && ` · ${profile.leaguePoints} LP`}
-      </strong>
-      {profile.wins != null && profile.losses != null && <span className="match-muted">
-        {wins}승 {losses}패{wins + losses > 0 && ` · 승률 ${Math.round(100 * wins / (wins + losses))}%`}
-      </span>}
+      <div className="match-ranked-body">
+        {typeof profile.tier !== 'number' && <TierEmblem tier={profile.tier} />}
+        <div className="match-ranked-info">
+          <strong className="match-ranked-title">{rankName(profile.tier, profile.rank)}</strong>
+          <RankRecord tier={profile.tier} leaguePoints={profile.leaguePoints} wins={profile.wins} losses={profile.losses} />
+        </div>
       </div>
+      </div>
+      {flex === null && <div className="match-ranked-queue">
+        <h2>자유랭크</h2>
+        <div className="match-ranked-body">
+          <TierEmblem tier={null} />
+          <div className="match-ranked-info">
+            <strong className="match-ranked-title">{rankName(null, null)}</strong>
+            <RankRecord tier={null} leaguePoints={null} wins={0} losses={0} />
+          </div>
+        </div>
+      </div>}
       {flex && <div className="match-ranked-queue">
         <h2>자유랭크</h2>
-        <strong className="match-ranked-title">
-          {flex.tier && <img className="match-ranked-crest" alt="" aria-hidden="true" width={28} height={28}
-            src={`https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-mini-crests/${flex.tier.toLowerCase()}.svg`}
-            onError={event => { event.currentTarget.style.display = 'none'; }} />}
-          {rankName(flex.tier, flex.rank)}{flex.leaguePoints != null && ` · ${flex.leaguePoints} LP`}
-        </strong>
-        <span className="match-muted">
-          {flex.wins}승 {flex.losses}패{flex.wins + flex.losses > 0 && ` · 승률 ${Math.round(100 * flex.wins / (flex.wins + flex.losses))}%`}
-        </span>
+        <div className="match-ranked-body">
+          <TierEmblem tier={flex.tier} />
+          <div className="match-ranked-info">
+            <strong className="match-ranked-title">{rankName(flex.tier, flex.rank)}</strong>
+            <RankRecord tier={flex.tier} leaguePoints={flex.leaguePoints} wins={flex.wins} losses={flex.losses} />
+          </div>
+        </div>
       </div>}
     </div>
     {graphMounted && <div className="match-tier-graph-fold" data-open={graphOpen} {...(!graphOpen && { inert: '' })}>
@@ -160,50 +176,132 @@ function Profile({ summoner, data, refreshing, onRefresh, graphKey, onInGame }: 
   </header>;
 }
 
-const MOST_PLAYED_ROWS = 7;
+// 언랭크는 LP를 '-'로, 전적이 없으면 0승 0패 (0%)로 보여준다.
+function RankRecord({ tier, leaguePoints, wins, losses }: {
+  tier: string | number | null; leaguePoints: number | null; wins: number | null; losses: number | null;
+}) {
+  const unranked = rankName(tier, null) === '언랭크';
+  const games = (wins ?? 0) + (losses ?? 0);
+  return <>
+    {(unranked || leaguePoints != null) && <span className="match-muted">{unranked ? '-' : leaguePoints} LP</span>}
+    {(unranked || (wins != null && losses != null)) && <span className="match-muted">
+      {wins ?? 0}승 {losses ?? 0}패 ({games > 0 ? (100 * (wins ?? 0) / games).toFixed(2) : 0}%)
+    </span>}
+  </>;
+}
 
-function MostPlayed({ champions, data }: { champions: SummonerSearch['mostPlayed']; data?: GameData }) {
+// CommunityDragon의 티어 그림을 여백을 잘라 200×156으로 앱에 담아 둔 것. 언랭크는 어두워서 그림 자체를 밝게 했다.
+const TIER_EMBLEMS: Record<string, string> = {
+  iron: ironEmblem, bronze: bronzeEmblem, silver: silverEmblem, gold: goldEmblem,
+  platinum: platinumEmblem, emerald: emeraldEmblem, diamond: diamondEmblem,
+  master: masterEmblem, grandmaster: grandmasterEmblem, challenger: challengerEmblem,
+  unranked: unrankedEmblem,
+};
+
+function TierEmblem({ tier }: { tier: string | null }) {
+  const src = TIER_EMBLEMS[tier?.toLowerCase() || 'unranked'];
+  return src ? <img className="match-ranked-crest" alt="" aria-hidden="true" width={72} height={56} src={src} /> : null;
+}
+
+const MOST_PLAYED_ROWS = 7;
+const mostPlayedQueues = [['RANKED', '전체 랭크'], ['SOLORANKED', '개인 랭크'], ['FLEXRANKED', '자유 랭크']] as const;
+
+type MostPlayedResult = { data: MostPlayedChampion[] } | { error: unknown };
+
+function MostPlayed({ summoner, data, queue, onQueueChange }: {
+  summoner: SummonerSearch; data?: GameData; queue: MostPlayedQueue; onQueueChange: (queue: MostPlayedQueue) => void;
+}) {
+  const { gameName, tagLine } = summoner.profile;
   const [all, setAll] = useState(false);
-  if (champions.length === 0) return null;
+  const [ranked, setRanked] = useState<MostPlayedResult>();
+  const [flex, setFlex] = useState<MostPlayedResult>();
+  const [attempt, setAttempt] = useState(0);
+
+  // summoner는 전적 갱신 뒤 새 객체가 되므로 그때 다시 조회한다.
+  useEffect(() => {
+    let active = true;
+    for (const [type, set] of [['RANKED', setRanked], ['FLEXRANKED', setFlex]] as const) {
+      void matchSearchApi.mostChampions({ name: gameName, tag: tagLine }, type).then(
+        data => { if (active) set({ data }); },
+        error => { if (active) set({ error }); },
+      );
+    }
+    return () => { active = false; };
+  }, [gameName, tagLine, summoner, attempt]);
+
+  const noFlex = !!flex && 'data' in flex && flex.data.length === 0;
+  const shown = noFlex && queue === 'FLEXRANKED' ? 'RANKED' : queue;
+  const result = shown === 'RANKED' ? ranked : flex;
+  const champions = shown === 'SOLORANKED' ? summoner.mostPlayed : result && 'data' in result ? result.data : undefined;
+  const label = mostPlayedQueues.find(([value]) => value === shown)?.[1];
   return <section className="match-most-played">
     <h2>이번 시즌 모스트</h2>
-    <ul>
-      {(all ? champions : champions.slice(0, MOST_PLAYED_ROWS)).map(champion => {
-        const games = champion.wins + champion.losses;
-        const rate = games > 0 ? Math.round(100 * champion.wins / games) : 0;
-        const kda = champion.deaths === 0 ? '퍼펙트' : ((champion.kills + champion.assists) / champion.deaths).toFixed(2);
-        return <li key={champion.championId}>
-          <MatchChampion id={champion.championId} data={data} label />
-          <span className="match-most-name">
-            <strong>{championName(champion.championId, data)}</strong>
-            <small data-tier={champion.deaths === 0 ? 5 : Math.min(5, Math.max(2, Math.floor(Number(kda))))}>KDA {kda}</small>
-          </span>
-          <span className="match-most-record">
-            <strong data-rate={rate >= 60 ? 'high' : rate >= 50 ? 'mid' : 'low'}>{rate}%</strong>
-            <small>{champion.wins + champion.losses}게임</small>
-          </span>
-        </li>;
-      })}
-    </ul>
-    {champions.length > MOST_PLAYED_ROWS && <button type="button" className="match-most-toggle" aria-expanded={all} onClick={() => setAll(!all)}>
-      {all ? '접기' : '더 보기'}
-    </button>}
+    <span className="select-box match-most-queue">
+      <select aria-label="이번 시즌 모스트 큐" value={shown} onChange={event => {
+        setAll(false);
+        onQueueChange(event.target.value as MostPlayedQueue);
+      }}>
+        {mostPlayedQueues.map(([value, label]) => <option key={value} value={value}
+          disabled={value === 'FLEXRANKED' && (flex === undefined || noFlex)}>{label}</option>)}
+      </select>
+    </span>
+    <div className="match-most-box">
+        {champions === undefined && !result && <>
+          <p className="build-sr-only" role="status">{label} 기록을 불러오는 중입니다.</p>
+          <MostPlayedRowsSkeleton />
+        </>}
+        {champions === undefined && result && <MatchRequestStatus result={result} loading=""
+          retry={() => { setRanked(undefined); setFlex(undefined); setAttempt(previous => previous + 1); }} />}
+      {champions?.length === 0 && <p className="match-status" role="status">이번 시즌 랭크 기록이 없습니다.</p>}
+      {!!champions?.length && <ul>
+        {(all ? champions : champions.slice(0, MOST_PLAYED_ROWS)).map(champion => {
+          const { championId, counts, wins, losses, kills, deaths, assists, cs, gameLengthSecond } = champion;
+          const games = wins + losses;
+          const rate = games > 0 ? Math.round(100 * wins / games) : 0;
+          const perfect = deaths === 0 && kills + assists > 0;
+          const rating = ((kills + assists) / Math.max(1, deaths)).toFixed(2);
+          const ratingTier = perfect ? 5 : Math.min(5, Math.max(2, Math.floor(Number(rating))));
+          const averageKda = [kills, deaths, assists].map(total => (total / counts).toFixed(1)).join(' / ');
+          return <li key={championId}>
+            <span className="match-most-champion">
+              <MatchChampion id={championId} data={data} label />
+              <span className="match-most-name">
+                <strong>{championName(championId, data)}</strong>
+                {cs > 0 && gameLengthSecond > 0 && <small>CS {Math.round(cs / counts)} ({(cs / (gameLengthSecond / 60)).toFixed(1)})</small>}
+              </span>
+            </span>
+            <span className="match-most-rating">
+              <span data-tier={ratingTier}>{perfect ? '퍼펙트' : `${rating} 평점`}</span>
+              <small>{averageKda}</small>
+            </span>
+            <span className="match-most-record">
+              <strong data-rate={rate >= 60 ? 'high' : rate >= 50 ? 'mid' : 'low'}>{rate}%</strong>
+              <small>{games}게임</small>
+            </span>
+          </li>;
+        })}
+      </ul>}
+      {champions && champions.length > MOST_PLAYED_ROWS && <button type="button" className="match-most-toggle" aria-expanded={all} onClick={() => setAll(!all)}>
+        {all ? '접기' : '더 보기'}
+      </button>}
+    </div>
   </section>;
 }
 
 type SearchProps = {
   onInGame: (id: RiotId) => void;
-  riotId: RiotId; api: TierApi; gameData?: GameData; onBack: () => void; onSearch?: (name: string, tag: string) => void;
+  riotId: RiotId; api: TierApi; gameData?: GameData; onBack: () => void; onSearch?: (name: string, tag: string) => void; onOpenChampion?: OpenMatchChampion;
 };
 
 export function MatchSearch(props: SearchProps) {
   return <SearchResults key={`${props.riotId.name}#${props.riotId.tag}`} {...props} />;
 }
 
-function SearchResults({ riotId, api, gameData, onSearch, onInGame }: SearchProps) {
+function SearchResults({ riotId, api, gameData, onSearch, onOpenChampion, onInGame }: SearchProps) {
   const [refreshes, setRefreshes] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [gamesKey, setGamesKey] = useState(0);
+  const [mostQueue, setMostQueue] = useState<MostPlayedQueue>('RANKED');
   const request = useCallback(() => {
     const call = matchSearchApi.summoner(riotId, refreshes > 0);
     return call.finally(() => { setRefreshing(false); setGamesKey(refreshes); });
@@ -213,9 +311,12 @@ function SearchResults({ riotId, api, gameData, onSearch, onInGame }: SearchProp
   const data = catalog.result?.data;
   const summoner = result && 'data' in result ? result.data : undefined;
   useEffect(() => {
-    if (summoner) rememberSummoner(summoner.profile.gameName, summoner.profile.tagLine);
+    if (summoner) {
+      const { gameName, tagLine, profileIconId } = summoner.profile;
+      rememberSummoner(gameName, tagLine, { iconId: profileIconId });
+    }
   }, [summoner]);
-  return <section className="match-search-page" aria-label="전적 검색">
+  return <section className="match-search-page" aria-label="전적 검색" data-catalog-loading={!catalog.result || undefined}>
     {!summoner && <div className="match-search-toolbar"><strong>{riotId.name}#{riotId.tag}</strong></div>}
     {summoner ? <>
       <Profile onInGame={onInGame} summoner={summoner} data={data} refreshing={refreshing} graphKey={gamesKey}
@@ -228,7 +329,7 @@ function SearchResults({ riotId, api, gameData, onSearch, onInGame }: SearchProp
       <p>게임 아이콘과 이름을 불러오지 못했습니다.</p>
       <button className="match-button" type="button" onClick={catalog.retry}>다시 시도</button>
     </div>}
-    <GamePages key={gamesKey} riotId={riotId} data={data} onSearch={onSearch}
-      side={summoner ? <MostPlayed champions={summoner.mostPlayed} data={data} /> : !result && <MostPlayedSkeleton />} />
+    <GamePages key={gamesKey} riotId={riotId} data={data} onSearch={onSearch} onOpenChampion={onOpenChampion}
+      side={summoner ? <MostPlayed summoner={summoner} data={data} queue={mostQueue} onQueueChange={setMostQueue} /> : !result && <MostPlayedSkeleton />} />
   </section>;
 }

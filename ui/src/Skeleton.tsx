@@ -72,23 +72,34 @@ export function MatchProfileSkeleton() {
     <div className="match-ranked">
       <div className="match-skeleton-lines">
         <Skeleton width="3.5rem" />
-        <Skeleton shape="block" width="11rem" height="1.75rem" />
-        <Skeleton width="9rem" />
+        <Skeleton shape="block" width="13rem" height="3.5rem" />
       </div>
     </div>
   </header>;
 }
 
+export function MostPlayedRowsSkeleton() {
+  return <ul aria-hidden="true">
+    {Array.from({ length: 7 }, (_, row) => <li key={row}>
+      <span className="match-most-champion">
+        <Skeleton shape="circle" width="2rem" height="2rem" />
+        <span className="match-most-name match-skeleton-lines"><Skeleton width="3.75rem" /><Skeleton width="3.5rem" /></span>
+      </span>
+      <span className="match-most-rating match-skeleton-lines"><Skeleton width="3.5rem" /><Skeleton width="4rem" /></span>
+      <span className="match-most-record match-skeleton-lines"><Skeleton width="2rem" /><Skeleton width="2.5rem" /></span>
+    </li>)}
+  </ul>;
+}
+
 export function MostPlayedSkeleton() {
   return <section className="match-most-played" aria-hidden="true">
     <Skeleton width="6rem" />
-    <ul>
-      {Array.from({ length: 7 }, (_, row) => <li key={row}>
-        <Skeleton shape="circle" width="2rem" height="2rem" />
-        <span className="match-most-name match-skeleton-lines"><Skeleton width="5rem" /><Skeleton width="3.5rem" /></span>
-        <span className="match-skeleton-lines"><Skeleton width="2rem" /><Skeleton width="2.5rem" /></span>
-      </li>)}
-    </ul>
+    <span className="match-most-queue">
+      <Skeleton shape="block" width="6rem" height="2rem" />
+    </span>
+    <div className="match-most-box">
+      <MostPlayedRowsSkeleton />
+    </div>
   </section>;
 }
 

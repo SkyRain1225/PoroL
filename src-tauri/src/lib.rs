@@ -830,8 +830,11 @@ pub fn run() -> tauri::Result<()> {
         .invoke_handler(tauri::generate_handler![
             ingame_snapshot,
             match_search::search_summoner,
+            match_search::search_most_champions,
             match_search::search_summoner_suggest,
             match_search::search_opgg_games,
+            match_search::search_opgg_build,
+            match_search::search_fow_lp,
             match_search::search_lp_history,
             match_search::search_flex_rank,
             app_version,
