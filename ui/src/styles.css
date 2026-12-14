@@ -6974,7 +6974,6 @@ html[data-champ-select=""] .title-bar::after {
 .ingame-damage-labels {
   display: flex;
   justify-content: space-between;
-  gap: 0.375rem;
   margin-top: 0.25rem;
   color: var(--muted);
   font-size: 0.6875rem;
@@ -6985,7 +6984,13 @@ html[data-champ-select=""] .title-bar::after {
 .ingame-damage [data-damage='ad'] { --damage-color: #c17e1a; }
 .ingame-damage [data-damage='trueDamage'] { --damage-color: #d9dee8; }
 .ingame-damage-bar span { background: var(--damage-color); }
-.ingame-damage-labels b { color: var(--damage-color); font-weight: 400; }
+/* 문구는 자기 막대 구간이 시작하는 곳에 둔다(레드는 오른쪽부터). 고정 피해는 구간이 좁아 막대 끝에 맞춘다. */
+.ingame-damage-labels span[data-damage] { flex-grow: 0; min-width: max-content; padding-right: 0.375rem; color: var(--damage-color); text-align: left; }
+.ingame-damage-labels span[data-damage='ap'] { flex-shrink: 0.001; }
+.ingame-damage-labels span[data-damage='trueDamage'] { flex: 1 0 max-content !important; padding: 0; text-align: right; }
+.ingame-red .ingame-damage-labels span[data-damage] { padding: 0 0 0 0.375rem; text-align: right; }
+.ingame-red .ingame-damage-labels span[data-damage='trueDamage'] { padding: 0; text-align: left; }
+.ingame-damage-labels b { font-weight: 400; }
 
 .ingame-roster { display: grid; }
 .ingame-column-headings { margin-bottom: 0.25rem; }
@@ -7136,17 +7141,13 @@ html[data-champ-select=""] .title-bar::after {
 .ingame-identity { display: grid; grid-template-columns: 1.75rem 0.875rem minmax(0, 1fr); align-items: center; gap: 0.1875rem 0.3125rem; min-width: 0; }
 .ingame-identity > .ingame-tier-badge { grid-area: 1 / 1; justify-self: start; width: 1.75rem; }
 .ingame-identity > .ingame-name { grid-area: 1 / 2 / 2 / 4; }
-.ingame-identity > .ingame-lp { grid-area: 2 / 1 / 3 / 3; justify-self: start; }
-.ingame-identity > .ingame-season { grid-area: 2 / 3; }
+.ingame-identity > .ingame-lp { display: flex; gap: 0.5rem; grid-area: 2 / 1 / 3 / -1; min-width: 0; }
 .ingame-red .ingame-identity { grid-template-columns: minmax(0, 1fr) 0.875rem 1.75rem; }
 .ingame-red .ingame-identity > .ingame-tier-badge { grid-column: 3; justify-self: end; }
-.ingame-red .ingame-identity > .ingame-lp { grid-column: 2 / 4; justify-self: end; }
+.ingame-red .ingame-identity > .ingame-lp { flex-direction: row-reverse; }
 .ingame-red .ingame-identity > .ingame-name { grid-column: 1 / 3; }
-.ingame-red .ingame-identity > .ingame-season { grid-column: 1; }
 .ingame-season { overflow: hidden; color: var(--muted); font-size: 0.8125rem; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
 .ingame-season b { color: inherit; font-weight: 400; }
-.ingame-identity > .ingame-lp.is-wide { display: flex; gap: 0.5rem; grid-column: 1 / -1; }
-.ingame-red .ingame-identity > .ingame-lp.is-wide { flex-direction: row-reverse; }
 .ingame-lp { color: var(--muted); font-size: 0.8125rem; line-height: 1.25; white-space: nowrap; }
 
 .ingame-name { display: block; min-width: 0; font-size: 0.9375rem; }

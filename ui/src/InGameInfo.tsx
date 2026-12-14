@@ -205,7 +205,7 @@ function TeamHeader({ side, data, snapshot }: { side: keyof typeof teams; data?:
           </div>
           <div className="ingame-damage-labels">
             {damageTypes.map(({ key, label }) => (
-              <span key={key} data-damage={key}>{label} <b>{ratio[key] == null ? '—' : Math.round(ratio[key]) + '%'}</b></span>
+              <span key={key} data-damage={key} style={{ flexBasis: `${ratio[key] ?? 0}%` }}>{label} <b>{ratio[key] == null ? '—' : Math.round(ratio[key]) + '%'}</b></span>
             ))}
           </div>
         </div>
@@ -252,11 +252,10 @@ function Player({ player, data, info, isSelf, onSearch }: { player: InGamePartic
           }>
             <strong data-self={isSelf}>{displayName}</strong>
           </AugmentTooltip>
-          <span className={`ingame-lp${seasonRate == null ? ' is-wide' : ''}`}>
+          <span className="ingame-lp">
             {lp == null ? '—' : lp + 'LP'}
-            {seasonRate == null && <span className="ingame-season">{games == null ? '—' : `${games.toLocaleString()} 게임`}</span>}
+            <span className="ingame-season">{seasonRate != null && <b>{seasonRate}% </b>}{games == null ? '—' : `${games.toLocaleString()} 게임`}</span>
           </span>
-          {seasonRate != null && <span className="ingame-season"><b>{seasonRate}%</b> {games!.toLocaleString()} 게임</span>}
         </div>
         <div className="ingame-rank">
           {tags.length > 0 && <div className="ingame-tags" aria-label="선수 태그" role="group">

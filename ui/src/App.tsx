@@ -1447,7 +1447,7 @@ export function App({
         }} />}
         {sidebarPage === 'matchSearch' && searchedRiotId && <MatchSearch riotId={searchedRiotId}
           onInGame={openInGame} onOpenChampion={openHomeBuild}
-          api={api} gameData={gameData} onBack={() => searchBackRef.current()}
+          api={api} gameData={gameData} onBack={() => searchBackRef.current()} onHome={() => openPage('home')}
           onSearch={(name, tag) => {
             if (searchedRiotId && (searchedRiotId.name !== name || searchedRiotId.tag !== tag)) setSearchTrail(trail => [...trail, searchedRiotId]);
             setSearchedRiotId({ name, tag });

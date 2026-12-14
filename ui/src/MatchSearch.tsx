@@ -21,6 +21,7 @@ import masterEmblem from './assets/emblems/master.png';
 import grandmasterEmblem from './assets/emblems/grandmaster.png';
 import challengerEmblem from './assets/emblems/challenger.png';
 import unrankedEmblem from './assets/emblems/unranked.png';
+import emptyEmote from './assets/emote-empty.png';
 
 function englishTier(tier: string | number | null) {
   const text = String(tier ?? '');
@@ -290,14 +291,14 @@ function MostPlayed({ summoner, data, queue, onQueueChange }: {
 
 type SearchProps = {
   onInGame: (id: RiotId) => void;
-  riotId: RiotId; api: TierApi; gameData?: GameData; onBack: () => void; onSearch?: (name: string, tag: string) => void; onOpenChampion?: OpenMatchChampion;
+  riotId: RiotId; api: TierApi; gameData?: GameData; onBack: () => void; onHome: () => void; onSearch?: (name: string, tag: string) => void; onOpenChampion?: OpenMatchChampion;
 };
 
 export function MatchSearch(props: SearchProps) {
   return <SearchResults key={`${props.riotId.name}#${props.riotId.tag}`} {...props} />;
 }
 
-function SearchResults({ riotId, api, gameData, onSearch, onOpenChampion, onInGame }: SearchProps) {
+function SearchResults({ riotId, api, gameData, onSearch, onOpenChampion, onInGame, onHome }: SearchProps) {
   const [refreshes, setRefreshes] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [gamesKey, setGamesKey] = useState(0);
@@ -310,12 +311,20 @@ function SearchResults({ riotId, api, gameData, onSearch, onOpenChampion, onInGa
   const catalog = useGameData(api, gameData);
   const data = catalog.result?.data;
   const summoner = result && 'data' in result ? result.data : undefined;
+  const notFound = !!result && 'error' in result && result.error === 'notFound';
   useEffect(() => {
     if (summoner) {
       const { gameName, tagLine, profileIconId } = summoner.profile;
       rememberSummoner(gameName, tagLine, { iconId: profileIconId });
     }
   }, [summoner]);
+  // 없는 소환사는 필터와 경기 목록 없이 안내만 보여 준다. 배치는 인게임 정보 대기 화면(.live-page)과 같다.
+  if (notFound) return <section className="live-page" role="status">
+    <img src={emptyEmote} alt="" width={120} height={120} decoding="async" />
+    <h1>{riotId.name}#{riotId.tag} 소환사를 찾을 수 없습니다</h1>
+    <p>이름과 태그를 확인해 주세요.</p>
+    <button type="button" onClick={onHome}>메인으로 돌아가기</button>
+  </section>;
   return <section className="match-search-page" aria-label="전적 검색" data-catalog-loading={!catalog.result || undefined}>
     {!summoner && <div className="match-search-toolbar"><strong>{riotId.name}#{riotId.tag}</strong></div>}
     {summoner ? <>
