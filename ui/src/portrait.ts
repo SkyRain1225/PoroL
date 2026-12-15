@@ -21,3 +21,13 @@ export function recoverPortrait({ currentTarget }: SyntheticEvent<HTMLImageEleme
     currentTarget.style.visibility = 'hidden';
   }
 }
+
+// 사진이 다 받아진 뒤에 부드럽게 나타나게 한다.
+export function revealPortrait({ currentTarget }: SyntheticEvent<HTMLImageElement>) {
+  currentTarget.dataset.loaded = '';
+}
+
+// 이미 받아 둔(캐시된) 사진은 효과 없이 바로 보여 준다.
+export function showCachedPortrait(image: HTMLImageElement | null) {
+  if (image?.complete && image.naturalWidth > 0) image.dataset.loaded = '';
+}

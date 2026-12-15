@@ -21,6 +21,19 @@ function riftBuildDefaults(build: RiftBuild): RiftBuild {
   return { ...build, core4Items: build.core4Items ?? [], core5Items: build.core5Items ?? [] };
 }
 
+const dummyTiers = ['challenger', 'diamond', 'emerald', 'platinum', 'gold', 'silver', 'bronze', 'iron', 'master', 'unranked'] as const;
+const dummyTeamLobby: TeamLobby = {
+  status: 'ready',
+  participants: dummyTiers.map((tier, index) => ({
+    id: `dummy-${index + 1}`,
+    teamId: index < 5 ? 100 : 200,
+    gameName: `테스트 ${index + 1}`,
+    tagLine: 'KR1',
+    profileIconId: null,
+    tier,
+  })),
+};
+
 export const tauriTierApi: TierApi = {
   teamLobby() {
     return invoke<TeamLobby>('team_lobby');

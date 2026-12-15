@@ -11,7 +11,7 @@ import topIcon from './assets/lanes/top.svg';
 import supportIcon from './assets/lanes/utility.svg';
 import { tierCrest, championName, MatchAsset, MatchChampion, MatchProfileIcon } from './MatchSearchAssets';
 import { MatchSearchBuild, type MatchBuildState } from './MatchSearchBuild';
-import { MatchPlayerName, MatchSearchDetail } from './MatchSearchDetail';
+import { MatchPlayerName, MatchSearchDetail, positionRank } from './MatchSearchDetail';
 import { MatchRowsSkeleton } from './Skeleton';
 
 // 라인전 비율은 라인이 있는 큐에서만 의미가 있다
@@ -239,7 +239,7 @@ export function MatchSearchRow({ game, riotId, data, onSearch, onOpenChampion, e
       {arena ? <ArenaTeams game={game} data={data} onSearch={onSearch} /> : <div className="match-row-teams">
         {Array.from(new Set(game.players.map(player => player.teamKey))).sort().map(team =>
           <ul key={team} aria-label={team === 'BLUE' ? '블루 팀' : team === 'RED' ? '레드 팀' : team}>
-            {game.players.filter(player => player.teamKey === team).map((player, i) =>
+            {game.players.filter(player => player.teamKey === team).sort((a, b) => positionRank(a) - positionRank(b)).map((player, i) =>
               <li key={player.puuid || i} data-me={!!me.puuid && player.puuid === me.puuid}>
                 <MatchPlayerName player={player} data={data} onSearch={onSearch} showChampion />
               </li>)}
@@ -350,7 +350,7 @@ function RecentSummary({ games, data, onSearch }: { games: OpggGame[]; data?: Ga
             <MatchChampion id={id} data={data} />
             <span className="match-most-name">
               <strong>{championName(id, data)}</strong>
-              <small data-tier={c.d === 0 && c.k + c.a > 0 ? 5 : Math.min(5, Math.max(2, Math.floor(Number(ratio))))}>KDA {ratio}</small>
+              <small data-tier={c.d === 0 && c.k + c.a > 0 ? 5 : Math.min(5, Math.max(2, Math.floor(Number(ratio))))}>{ratio} 평점</small>
             </span>
             <span className="match-most-record">
               <strong data-rate={winRate >= 60 ? 'high' : winRate >= 50 ? 'mid' : 'low'}>{winRate}%</strong>

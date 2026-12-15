@@ -8,8 +8,8 @@ import {
 } from './Arena';
 import type { MayhemAugment as Augment, MayhemChampionRow, MayhemList, TierApi } from './api/tierApi';
 import { tierCacheKey, useCachedTierQuery } from './api/tierCache';
-import { portraitUrl, recoverPortrait } from './portrait';
-import { TierSkeleton } from './Skeleton';
+import { portraitUrl, recoverPortrait, revealPortrait, showCachedPortrait } from './portrait';
+import { FORCE_SKELETON, TierSkeleton } from './Skeleton';
 
 type SortDirection = 'ascending' | 'descending';
 type OpenChampion = (champion: MayhemChampionRow, button: HTMLButtonElement) => void;
@@ -58,7 +58,8 @@ const MayhemAugmentRow = memo(function MayhemAugmentRow({ row, rank, tierStart, 
                   championId: id,
                   onClick: button => onOpen({ ...champion, patch: championPatch }, button),
                 } : undefined}>
-                <img className="champion-portrait" src={portraitUrl(id)} alt={name}
+                <img className="champion-portrait tier-fade" src={portraitUrl(id)} alt={name}
+                  ref={showCachedPortrait} onLoad={revealPortrait}
                   width={36} height={36} loading="lazy" decoding="async" onError={recoverPortrait} />
                 {champion && <ArenaTierBadge tier={champion.tier} />}
               </AugmentTooltip>
@@ -166,14 +167,14 @@ export function Mayhem({ api, modeTabs, panelRef, onOpen, onAugmentsChange }: {
       <section className="tier-panel arena-panel" ref={panelRef} data-read-only={!isChampion || undefined}
         aria-label={'아수라장 ' + label + ' 티어표 결과'} aria-busy={loading || undefined}
         tabIndex={rows.length ? 0 : undefined}>
-        {loading && !data && <TierSkeleton augment={!isChampion} columns={[
+        {(FORCE_SKELETON || (loading && !data)) && <TierSkeleton augment={!isChampion} columns={[
           'wide-column rank rank-solo', 'champion-head', ...(isChampion ? [] : ['rate mayhem-matches']),
-        ]} />}
+        ]} labels={['#', label, ...(isChampion ? [] : ['잘 맞는 챔피언'])]} />}
         {failed && <div className="status">
           <p role="alert">티어표를 불러오지 못했습니다.</p>
           <button className="retry-button" type="button" onClick={retry}>다시 시도</button>
         </div>}
-        {data && (rows.length || noMatch ? (
+        {!FORCE_SKELETON && data && (rows.length || noMatch ? (
           <table key={tab} className={isChampion ? 'tier-results-table' : 'tier-results-table augment-tier-table'}
             aria-label={'아수라장 ' + label + ' 티어표'}>
             <thead>
@@ -200,7 +201,8 @@ export function Mayhem({ api, modeTabs, panelRef, onOpen, onAugmentsChange }: {
                     <th scope="row" className="champion">
                       <button type="button" className="champion-info">
                         <span className="portrait-wrap">
-                          {row.imageUrl && <img className="champion-portrait" src={row.imageUrl} alt=""
+                          {row.imageUrl && <img className="champion-portrait tier-fade" src={row.imageUrl} alt=""
+                            ref={showCachedPortrait} onLoad={revealPortrait}
                             width={40} height={40} loading={index < 12 ? 'eager' : 'lazy'} decoding="async" />}
                           <ArenaTierBadge tier={row.tier} />
                         </span>

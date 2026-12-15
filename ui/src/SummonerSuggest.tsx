@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type InputHTMLAttributes } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type InputHTMLAttributes } from 'react';
 import { matchSearchApi, parseRiotId, type SummonerSuggestion } from './api/matchSearchApi';
 import { MatchProfileIcon, rankName } from './MatchSearchAssets';
 
@@ -6,10 +6,10 @@ const historyKey = 'porol.search-history';
 
 const favoriteKey = 'porol.search-favorites';
 const metaKey = 'porol.search-meta';
-export const summonerHistoryChange = 'porol:summoner-history-change';
 
 type SummonerMeta = { iconId: number };
 
+export const summonerHistoryChange = 'porol:summoner-history-change';
 function isSummonerMeta(value: unknown): value is SummonerMeta {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const { iconId } = value as Partial<SummonerMeta>;
@@ -55,12 +55,12 @@ export function homeSummoners() {
   const favoriteIds = new Set(favorites.map(value => value.toLowerCase()));
   const seen = new Set<string>();
   const meta = readMeta();
-  return [...favorites, ...readHistory()].filter(value => {
+  return favorites.filter(value => {
     const key = value.toLowerCase();
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
-  }).slice(0, 3).map(value => {
+  }).slice(0, 10).map(value => {
     const key = value.toLowerCase();
     return { ...parseRiotId(value)!, key, value, favorite: favoriteIds.has(key), meta: meta[key] };
   });
@@ -69,6 +69,25 @@ export function homeSummoners() {
 function removeRememberedSummoner(value?: string) {
   const next = value ? readHistory().filter(item => item.toLowerCase() !== value.toLowerCase()) : [];
   writeHistory(next);
+  return next;
+}
+
+function shiftFavoriteSummoner(value: string, delta: number) {
+  const current = readHistory(favoriteKey);
+  const a = current.findIndex(item => item.toLowerCase() === value.toLowerCase());
+  const b = a + delta;
+  if (a < 0 || b < 0 || b >= current.length) return current;
+  const next = [...current];
+  next.splice(b, 0, ...next.splice(a, 1));
+  writeHistory(next, favoriteKey);
+  return next;
+}
+
+function toggleFavoriteSummoner(value: string) {
+  const current = readHistory(favoriteKey);
+  const exists = current.some(item => item.toLowerCase() === value.toLowerCase());
+  const next = exists ? current.filter(item => item.toLowerCase() !== value.toLowerCase()) : [value, ...current].slice(0, 30);
+  writeHistory(next, favoriteKey);
   return next;
 }
 
@@ -86,9 +105,11 @@ export function useSummonerSuggest(onSearch?: (name: string, tag: string) => voi
   const [open, setOpen] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
-  const [tab, setTab] = useState<'recent' | 'favorite'>('recent');
+  const [pickedTab, setTab] = useState<'recent' | 'favorite'>();
   const [activeKey, setActiveKey] = useState<string>();
   const [suggestions, setSuggestions] = useState<{ query: string; rows: SummonerSuggestion[] }>();
+  // 고른 탭이 없으면 즐겨찾기가 먼저, 즐겨찾기가 없을 때만 최근 검색을 연다.
+  const tab = pickedTab ?? (favorites.length ? 'favorite' : 'recent');
   const trimmed = query.trim();
   const queryLength = [...trimmed].length;
   const canSuggest = queryLength >= 2 && queryLength <= 64;
@@ -174,14 +195,18 @@ export function useSummonerSuggest(onSearch?: (name: string, tag: string) => voi
     setActiveKey(undefined);
   }
 
+
   function toggleFavorite(value: string) {
-    const current = readHistory(favoriteKey);
-    const exists = current.some(item => item.toLowerCase() === value.toLowerCase());
-    const next = exists ? current.filter(item => item.toLowerCase() !== value.toLowerCase()) : [value, ...current].slice(0, 30);
-    writeHistory(next, favoriteKey);
+    const next = toggleFavoriteSummoner(value);
+    setTab(tab); // 별을 눌러도 보던 탭은 그대로 둔다.
     input.current?.focus();
     setFavorites(next);
     setActiveKey(undefined);
+  }
+
+  function moveFavorite(value: string, delta: number) {
+    setFavorites(shiftFavoriteSummoner(value, delta));
+    input.current?.focus();
   }
 
   function close() {
@@ -229,7 +254,7 @@ export function useSummonerSuggest(onSearch?: (name: string, tag: string) => voi
         input.current.focus();
       }
     },
-    listProps: expanded ? { listId, recent, favorites, favoriteTab, showTabs, tab, setTab, toggleFavorite, profileOptions, query, loading, activeIndex, select, remove, close } : undefined,
+    listProps: expanded ? { listId, recent, favorites, favoriteTab, showTabs, tab, setTab, toggleFavorite, moveFavorite, profileOptions, query, loading, activeIndex, select, remove, close } : undefined,
   };
 }
 
@@ -274,10 +299,26 @@ export function useSuggestPresence(props: SuggestionList | undefined) {
   return { props: props ?? last.current, leaving };
 }
 
-export function SummonerSuggest({ leaving, listId, recent, favorites, favoriteTab, showTabs, tab, setTab, toggleFavorite, profileOptions, query, loading, activeIndex, select, remove, close }: SuggestionList & { leaving?: boolean }) {
+export function SummonerSuggest({ leaving, listId, recent, favorites, favoriteTab, showTabs, tab, setTab, toggleFavorite, moveFavorite, profileOptions, query, loading, activeIndex, select, remove, close }: SuggestionList & { leaving?: boolean }) {
   const offset = profileOptions.length;
   const optionIds = Array.from({ length: recent.length + offset }, (_, i) => `${listId}-${i}`);
   const prefix = query.split('#', 1)[0]?.trim() ?? '';
+  const listRef = useRef<HTMLUListElement>(null);
+  const tops = useRef(new Map<string, number>());
+  const order = recent.map(item => item.key).join('|');
+  useLayoutEffect(() => {
+    const next = new Map<string, number>();
+    for (const row of Array.from(listRef.current?.querySelectorAll<HTMLElement>('[data-value]') ?? [])) {
+      const top = row.getBoundingClientRect().top;
+      const key = row.dataset.value!;
+      next.set(key, top);
+      const before = tops.current.get(key);
+      if (before !== undefined && before !== top && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        row.animate([{ transform: `translateY(${before - top}px)` }, { transform: 'none' }], { duration: 160, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+      }
+    }
+    tops.current = next;
+  }, [order, tab]);
   return <div className="summoner-suggest-panel" data-leaving={leaving || undefined} onKeyDown={event => {
     if (event.key === 'Escape') { event.preventDefault(); close(); }
   }}>
@@ -311,7 +352,7 @@ export function SummonerSuggest({ leaving, listId, recent, favorites, favoriteTa
     </>}
     {showTabs && <div className="summoner-suggest-tabs" role="tablist" data-tab={tab}>
       <span className="summoner-suggest-tab-pill" aria-hidden="true" />
-      {(['recent', 'favorite'] as const).map(id => <button key={id} type="button" role="tab" aria-selected={tab === id}
+      {(['favorite', 'recent'] as const).map(id => <button key={id} type="button" role="tab" aria-selected={tab === id}
         onMouseDown={event => event.preventDefault()} onClick={() => setTab(id)}>{id === 'recent' ? '최근 검색' : '즐겨찾기'}</button>)}
       <button type="button" className="summoner-suggest-clear" data-off={favoriteTab || recent.length === 0 || undefined} tabIndex={favoriteTab ? -1 : 0}
         onMouseDown={event => event.preventDefault()} onClick={() => remove()}>전체 삭제</button>
@@ -319,12 +360,20 @@ export function SummonerSuggest({ leaving, listId, recent, favorites, favoriteTa
     {!showTabs && recent.length > 0 && <div className="summoner-suggest-heading">최근 검색</div>}
     {showTabs && recent.length === 0 && !loading && <p key={tab} className="summoner-suggest-empty">
       {favoriteTab ? '즐겨찾기한 소환사가 없어요' : '최근 검색 기록이 없어요'}</p>}
-    {recent.length > 0 && <ul key={tab} className="summoner-suggest" role="presentation">
+    {recent.length > 0 && <ul key={tab} ref={listRef} className="summoner-suggest" role="presentation">
       {recent.map(({ key, value }, index) => {
         const starred = favorites.some(item => item.toLowerCase() === value.toLowerCase());
-        return <li key={key} role="presentation" className="summoner-suggest-row">
+        return <li key={key} role="presentation" className="summoner-suggest-row" data-value={favoriteTab ? value : undefined}>
           <span id={optionIds[index + offset]} role="option" aria-selected={index + offset === activeIndex}
             onMouseDown={event => event.preventDefault()} onClick={() => select(value)}>{value.split('#')[0]}<span className="summoner-suggest-tag">#{value.split('#').slice(1).join('#')}</span></span>
+          {favoriteTab && !prefix && recent.length > 1 && <>
+            <button type="button" className="summoner-suggest-move" disabled={index === 0} aria-label={`${value} 위로`} onClick={() => moveFavorite(value, -1)}>
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+            <button type="button" className="summoner-suggest-move" disabled={index === recent.length - 1} aria-label={`${value} 아래로`} onClick={() => moveFavorite(value, 1)}>
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+          </>}
           <button type="button" className={starred ? 'summoner-suggest-star on' : 'summoner-suggest-star'} aria-pressed={starred}
             aria-label={`${value} 즐겨찾기 ${starred ? '해제' : '추가'}`} onClick={() => toggleFavorite(value)}>
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">

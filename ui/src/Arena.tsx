@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, memo, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FocusEvent, PointerEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { ArenaChampionAugment, ModeChampion, ModeList, ModeQuery, OpggMode, TierApi } from './api/tierApi';
@@ -13,8 +13,8 @@ import opMark from './assets/marks/tier-op.svg';
 import tier5 from './assets/marks/tier-5.svg';
 import { loadTierData, peekTierData, tierCacheKey, useCachedTierQuery } from './api/tierCache';
 import { MayhemAugment } from './Mayhem';
-import { portraitUrl, recoverPortrait } from './portrait';
-import { DetailSkeletonBox, Skeleton, TierSkeleton } from './Skeleton';
+import { portraitUrl, recoverPortrait, revealPortrait, showCachedPortrait } from './portrait';
+import { DetailSkeletonBox, FORCE_SKELETON, Skeleton, TierSkeleton } from './Skeleton';
 import emptyEmote from './assets/emote-empty.png';
 
 export const tierIcons: Record<number, string> = { 1: tier1, 2: tier2, 3: tier3, 4: tier4, 5: tier5 };
@@ -144,7 +144,7 @@ if (typeof window !== 'undefined') {
 const recentlyScrolled = () => performance.now() - lastScrollAt < 250;
 
 export function AugmentTooltip({ text, children, button, tabIndex = 0, anchorClassName = 'champion-info', tooltipClassName = 'arena-tooltip', rarity, placement, onClick }: {
-  placement?: 'cursor'; onClick?: () => void;
+  placement?: 'cursor' | 'cursor-above'; onClick?: () => void;
   text: ReactNode | (() => ReactNode); children: ReactNode; tabIndex?: number; button?: AugmentButton; anchorClassName?: string; tooltipClassName?: string;
   rarity?: number;
 }) {
@@ -158,11 +158,12 @@ export function AugmentTooltip({ text, children, button, tabIndex = 0, anchorCla
   const visible = hover || focus;
   useLayoutEffect(() => {
     if (!visible || !anchor.current || !tooltip.current) return;
-    const bounds = anchor.current.getBoundingClientRect();
+    // 앵커가 글자보다 넓으면 data-tooltip-target 위치에 맞춰 띄운다.
+    const bounds = (anchor.current.querySelector('[data-tooltip-target]') ?? anchor.current).getBoundingClientRect();
     const { width, height } = tooltip.current.getBoundingClientRect();
     const { clientWidth, clientHeight } = document.documentElement;
-    const cursor = placement === 'cursor';
-    const top = cursor ? pointer.current.y + 18 : bounds.top >= height + 16 ? bounds.top - height - 8 : bounds.bottom + 8;
+    const cursor = placement === 'cursor' || placement === 'cursor-above';
+    const top = cursor ? placement === 'cursor-above' ? pointer.current.y - height - 14 : pointer.current.y + 18 : bounds.top >= height + 16 ? bounds.top - height - 8 : bounds.bottom + 8;
     const left = cursor ? pointer.current.x - width / 2 : bounds.left;
     tooltip.current.style.left = `${Math.max(8, Math.min(left, clientWidth - width - 8))}px`;
     tooltip.current.style.top = `${Math.max(8, Math.min(top, clientHeight - height - 8))}px`;
@@ -470,7 +471,8 @@ export function ArenaAugmentInfo({ augment, showRarity, iconOnly = false, button
   const iconContent = (
     <>
       <span className="build-asset">
-        {icon && <img src={icon} alt={button ? '' : label} width={40} height={40} loading="lazy" decoding="async" onError={hideBrokenImage} />}
+        {icon && <img className="tier-fade" src={icon} alt={button ? '' : label} width={40} height={40} loading="lazy" decoding="async"
+          ref={showCachedPortrait} onLoad={revealPortrait} onError={hideBrokenImage} />}
       </span>
       {badge}
     </>
@@ -625,13 +627,38 @@ export function ModeAugments({ filter, ...props }: ArenaAugmentQuery & {
   </>;
 
   return <ChampionAugmentState {...result} empty={!ranked.length}
-    placeholder={<TierSkeleton columns={augmentColumns} augment />}>
+    placeholder={<TierSkeleton columns={augmentColumns} labels={['#', '증강체', '픽률']} augment />}>
     {table}
   </ChampionAugmentState>;
 }
 
 type Column = 'rank' | 'avg_place' | 'win_rate' | 'pick_rate';
 const columns: [Column, string][] = [['win_rate', '승률'], ['pick_rate', '픽률']];
+const ArenaRow = memo(function ArenaRow({ row, mode, tierStart, eager }: {
+  row: ModeChampion; mode: OpggMode; tierStart: boolean; eager: boolean;
+}) {
+  return (
+    <tr data-tier={row.tier} data-row-key={row.id} className={tierStart ? 'tier-start' : undefined}>
+      <RankCell rank={row.rank ?? '—'} change={row.rank_change} />
+      <th scope="row" className="champion">
+        <button className="champion-info" data-champion-id={row.id} type="button">
+          <span className="portrait-wrap">
+            <img className="champion-portrait tier-fade" src={row.image_url || portraitUrl(row.id)} alt=""
+              ref={showCachedPortrait} onLoad={revealPortrait}
+              width={40} height={40} loading={eager ? 'eager' : 'lazy'} decoding="async"
+              onError={row.image_url ? hideBrokenImage : recoverPortrait} />
+            {row.tier != null && <ArenaTierBadge tier={row.tier} />}
+          </span>
+          <span>{row.name}{row.rank != null && <span className="compact-row-label">, {row.rank}위</span>}</span>
+        </button>
+      </th>
+      {mode === 'arena' && <td className="rate">{row.avg_place == null ? '—' : arenaPlacement.format(row.avg_place)}</td>}
+      <td className={winRateClassName(row.win_rate)}>{row.win_rate === null ? '—' : arenaPercent.format(row.win_rate)}</td>
+      <td className="rate">{row.pick_rate === null ? '—' : arenaPercent.format(row.pick_rate)}</td>
+    </tr>
+  );
+});
+
 export function Arena({ api, mode, query, list, panelRef, onOpen, filters, modeTabs, onAugmentsChange }: {
   api: TierApi; mode: OpggMode; query: ModeQuery;
   list: ReturnType<typeof useCachedTierQuery<ModeList>>;
@@ -646,7 +673,12 @@ export function Arena({ api, mode, query, list, panelRef, onOpen, filters, modeT
   useEffect(() => onAugmentsChange?.(augments), [augments, onAugmentsChange]);
   const [sort, setSort] = useState<{ key: Column; direction: SortDirection }>({ key: 'rank', direction: 'ascending' });
   const augmentFilter = useAugmentFilter(panelRef);
-  const entries = list.data?.entries;
+  const lastRows = useRef<{ mode: OpggMode; entries: ModeChampion[] }>();
+  const freshEntries = list.data?.entries;
+  // 필터를 바꾸는 동안에는 직전 표를 흐리게 남겨 두고, 처음 여는 경우에만 스켈레톤을 보여 준다.
+  const entries = freshEntries ?? (lastRows.current?.mode === mode ? lastRows.current.entries : undefined);
+  const stale = freshEntries === undefined && entries !== undefined && !list.failed;
+  useEffect(() => { if (freshEntries) lastRows.current = { mode, entries: freshEntries }; }, [mode, freshEntries]);
   const sorted = useMemo(() => [...entries ?? []].sort((a,b) => {
     const x = a[sort.key], y = b[sort.key];
     if (x == null) return y == null ? 0 : 1;
@@ -664,7 +696,7 @@ export function Arena({ api, mode, query, list, panelRef, onOpen, filters, modeT
       direction={sort.key === key ? sort.direction : undefined} onSort={() => changeSort(key)} />;
   }
   const current = entries?.find(c => c.key === selected) ?? entries?.[0];
-  const showSkeleton = list.loading && !entries?.length;
+  const showSkeleton = FORCE_SKELETON || (list.loading && !entries?.length);
   return <>
     {mode === 'arena' && <h1 className="build-sr-only">아레나 티어표</h1>}
     <div className="tier-toolbar">
@@ -696,15 +728,17 @@ export function Arena({ api, mode, query, list, panelRef, onOpen, filters, modeT
     </div>
     {showSkeleton && <p className="build-sr-only" role="status">티어표를 불러오는 중입니다…</p>}
     <section className="tier-panel arena-panel" ref={panelRef} tabIndex={0}
-      aria-label={mode === 'arena' ? '아레나 티어표 결과' : '칼바람 티어표 결과'} aria-busy={list.loading} data-read-only={augments || undefined}>
+      aria-label={mode === 'arena' ? '아레나 티어표 결과' : '칼바람 티어표 결과'} aria-busy={list.loading} data-read-only={augments || undefined} data-stale={stale || undefined}>
       {showSkeleton && <TierSkeleton augment={augments} columns={augments ? augmentColumns : [
           'wide-column rank', 'wide-column rank-change-column', 'champion-head',...(mode === 'arena' ? ['rate'] : []), 'rate', 'rate',
+      ]} labels={augments ? ['#', '증강체', '픽률'] : [
+          '#', undefined, '챔피언', ...(mode === 'arena' ? ['평균 순위'] : []), ...columns.map(([, label]) => label),
       ]} />}
       {list.failed && <div className="status"><p role="alert">티어표를 불러오지 못했습니다.</p>
         <button className="retry-button" onClick={list.retry}>다시 시도</button></div>}
       {entries?.length === 0 && <p className="status">표시할 챔피언이 없습니다.</p>}
-      {augments && current && <ModeAugments api={api} query={query} championKey={current.key} filter={augmentFilter.matches} />}
-      {!augments && !!entries?.length && (
+      {!FORCE_SKELETON && augments && current && <ModeAugments api={api} query={query} championKey={current.key} filter={augmentFilter.matches} />}
+      {!FORCE_SKELETON && !augments && !!entries?.length && (
         <table className="tier-results-table" aria-label={mode === 'arena' ? '아레나 챔피언 티어표' : '칼바람 챔피언 티어표'}>
           <thead><tr>
             {header('rank', '#', 'wide-column rank')}
@@ -712,33 +746,19 @@ export function Arena({ api, mode, query, list, panelRef, onOpen, filters, modeT
             {mode === 'arena' && header('avg_place', '평균 순위')}
             {columns.map(([key, label]) => header(key, label))}
           </tr></thead>
-          <tbody>{sorted.map((row, index) => (
-            <tr key={row.id} data-tier={row.tier}
-              className={index > 0 && sorted[index - 1]?.tier !== row.tier ? 'tier-start' : undefined}
-              onClick={event => {
-                const button = event.currentTarget.querySelector('button');
-                if (button) onOpen(row, button);
-              }}>
-              <RankCell rank={row.rank ?? '—'} change={row.rank_change} />
-              <th scope="row" className="champion">
-                <button className="champion-info" data-champion-id={row.id} type="button">
-                  <span className="portrait-wrap">
-                    <img className="champion-portrait" src={row.image_url || portraitUrl(row.id)} alt=""
-                      width={40} height={40} loading={index < 12 ? 'eager' : 'lazy'} decoding="async"
-                      onError={row.image_url ? hideBrokenImage : recoverPortrait} />
-                    {row.tier != null && <ArenaTierBadge tier={row.tier} />}
-                  </span>
-                  <span>{row.name}{row.rank != null && <span className="compact-row-label">, {row.rank}위</span>}</span>
-                </button>
-              </th>
-              {mode === 'arena' && <td className="rate">{row.avg_place == null ? '—' : arenaPlacement.format(row.avg_place)}</td>}
-              <td className={winRateClassName(row.win_rate)}>{row.win_rate === null ? '—' : arenaPercent.format(row.win_rate)}</td>
-              <td className="rate">{row.pick_rate === null ? '—' : arenaPercent.format(row.pick_rate)}</td>
-            </tr>
+          <tbody onClick={event => {
+            if (stale || !(event.target instanceof Element)) return;
+            const id = event.target.closest('tr[data-row-key]')?.getAttribute('data-row-key');
+            const row = id === null || id === undefined ? undefined : sorted.find(r => String(r.id) === id);
+            const button = event.target.closest('tr')?.querySelector('button');
+            if (row && button) onOpen(row, button);
+          }}>{sorted.map((row, index) => (
+            <ArenaRow key={row.id} row={row} mode={mode}
+              tierStart={index > 0 && sorted[index - 1]?.tier !== row.tier} eager={index < 12} />
           ))}</tbody>
         </table>
       )}
-      {!augments && !!entries?.length && !sorted.length && <AugmentEmpty className="search-empty" message="검색 결과가 없습니다." />}
+      {!FORCE_SKELETON && !augments && !!entries?.length && !sorted.length && <AugmentEmpty className="search-empty" message="검색 결과가 없습니다." />}
     </section>
   </>;
 }

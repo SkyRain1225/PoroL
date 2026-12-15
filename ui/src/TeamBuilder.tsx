@@ -255,6 +255,7 @@ function cancelCardFlip(card: Element) {
 
 function playCardShuffle(
   builder: HTMLElement, slots: HTMLElement[], previous: Map<string, CardRect>, participants: ReadonlySet<string>,
+  onDone?: () => void,
 ) {
   const table = builder.querySelector('.team-columns')!.getBoundingClientRect();
   const deckLeft = table.left + (table.width - shuffleWidth) / 2;
@@ -328,17 +329,25 @@ function playCardShuffle(
       stops.delete(stop);
     };
     stops.add(stop);
-    motion.onfinish = motion.oncancel = stop;
+    motion.oncancel = stop;
+    motion.onfinish = () => {
+      stop();
+      if (!stops.size) onDone?.();
+    };
   });
+  if (!arrivals.length) onDone?.();
   return () => { for (const stop of stops) stop(); };
 }
 
-function playCardFlip(builder: HTMLElement, { previous, landingId, shuffle }: CardFlip) {
+function playCardFlip(builder: HTMLElement, { previous, landingId, shuffle }: CardFlip, onShuffleDone?: () => void) {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const slots = playerSlots(builder);
   for (const slot of slots) cancelCardFlip(slot.firstElementChild!);
-  if (reducedMotion) return;
-  if (shuffle) return playCardShuffle(builder, slots, previous, shuffle.participants);
+  if (reducedMotion) {
+    onShuffleDone?.();
+    return;
+  }
+  if (shuffle) return playCardShuffle(builder, slots, previous, shuffle.participants, onShuffleDone);
 
   const moves = slots.flatMap(slot => {
     const id = slot.dataset.teamPlayer!;
@@ -381,6 +390,9 @@ export function TeamBuilder({ api, active }: { api: TierApi; active: boolean }) 
   const [failed, setFailed] = useState(false);
   const [mode, setMode] = useState<ShuffleMode>('random');
   const [copyNotice, setCopyNotice] = useState<{ key: string; message: string } | null>(null);
+  const [shuffling, setShuffling] = useState(false);
+  const shuffleDone = useRef<{ key: string; message: string } | null>(null);
+  const [moveNotice, setMoveNotice] = useState<{ key: string; message: string } | null>(null);
   const [drag, setDrag] = useState<DragPreview | null>(null);
   const builderRef = useRef<HTMLElement>(null);
   const teamsRef = useRef<HTMLDivElement>(null);
@@ -482,10 +494,22 @@ export function TeamBuilder({ api, active }: { api: TierApi; active: boolean }) 
     if (session?.lift) positionGhost(ghost.current, session);
     const flip = pendingFlip.current;
     if (builderRef.current && flip && (!flip.shuffle || flip.shuffle.result === view.result)) {
-      shuffleCleanup.current = playCardFlip(builderRef.current, flip);
+      const done = () => {
+        setShuffling(false);
+        if (shuffleDone.current) setMoveNotice(shuffleDone.current);
+        shuffleDone.current = null;
+      };
+      const cleanup = playCardFlip(builderRef.current, flip, flip.shuffle ? done : undefined);
+      shuffleCleanup.current = flip.shuffle ? () => { cleanup?.(); setShuffling(false); } : cleanup;
     }
     pendingFlip.current = null;
   }, [active, boardKey, drag, stopDrag, view.result]);
+
+  useEffect(() => {
+    if (!copyNotice && !moveNotice) return;
+    const timer = window.setTimeout(() => { setCopyNotice(null); setMoveNotice(null); }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [copyNotice, moveNotice]);
 
   if (!active) return null;
 
@@ -502,6 +526,11 @@ export function TeamBuilder({ api, active }: { api: TierApi; active: boolean }) 
     : '';
   const nickname = ({ gameName }: TeamParticipant) => gameName || '이름 확인 중';
   const copyText = `${blueLabel}: ${blue.map(nickname).join(', ')}\n${redLabel}: ${red.map(nickname).join(', ')}`;
+  const notice = shuffling ? null
+    : copyNotice?.key === copyText ? copyNotice
+    : moveNotice?.key === boardKey ? moveNotice : null;
+  const pillText = shuffling ? '팀을 섞고 있습니다.' : notice?.message || status;
+  const pillTone = failed || notice?.message.includes('못') ? 'error' : notice ? 'ok' : 'wait';
 
   function shuffle() {
     if (!canShuffle) return;
@@ -525,6 +554,17 @@ export function TeamBuilder({ api, active }: { api: TierApi; active: boolean }) 
       ...previous, result,
     } : previous);
     setCopyNotice(null);
+    const done = {
+      key: JSON.stringify(getBoard(roster ?? [], result)),
+      message: mode === 'balanced' ? '티어 균형에 맞춰 팀을 섞었습니다.' : '팀을 무작위로 섞었습니다.',
+    };
+    setMoveNotice(null);
+    if (builder) {
+      shuffleDone.current = done;
+      setShuffling(true);
+    } else {
+      setMoveNotice(done);
+    }
   }
 
   async function copy() {
@@ -622,6 +662,7 @@ export function TeamBuilder({ api, active }: { api: TierApi; active: boolean }) 
       return { ...previous, result };
     });
     setCopyNotice(null);
+    setMoveNotice({ key: JSON.stringify(getBoard(roster ?? [], result)), message: '플레이어를 옮겼습니다.' });
   }
 
   function cancelPointerDrag(event: PointerEvent<HTMLElement>) {
@@ -668,10 +709,7 @@ export function TeamBuilder({ api, active }: { api: TierApi; active: boolean }) 
         <TeamColumn color="blue" label={blueLabel} players={renderPlayers('blue')} liftedId={preview?.sourceId} />
         <TeamColumn color="red" label={redLabel} players={renderPlayers('red')} liftedId={preview?.sourceId} />
       </div>
-      <p id="team-builder-status" className="team-builder-status" role="status">{status || (copyNotice?.key === copyText ? copyNotice.message : '')}</p>
-      <footer className="team-builder-footer">
-        플레이어를 끌어다 놓으면 팀 안에서 순서를 바꾸거나 상대 팀으로 옮길 수 있어요
-      </footer>
+      <p id="team-builder-status" className="team-builder-status" role="status">{pillText && <span key={pillText} className="team-builder-pill" data-tone={pillTone}>{pillText}</span>}</p>
       {preview && liftedPlayer && createPortal(
         <div className="team-player-ghost" aria-hidden="true"
           ref={element => {

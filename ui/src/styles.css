@@ -366,13 +366,21 @@ button:focus-visible {
 }
 
 .tier-sidebar .tier-sidebar-ingame,
+.tier-sidebar .tier-sidebar-notes,
 .tier-sidebar .tier-sidebar-live {
   color: #9facc6;
 }
 
+.tier-sidebar .tier-sidebar-notes + .tier-sidebar-settings,
 .tier-sidebar .tier-sidebar-ingame + .tier-sidebar-settings,
 .tier-sidebar .tier-sidebar-live + .tier-sidebar-settings {
   margin-top: 0;
+}
+
+.tier-sidebar-alert {
+  fill: #f4636e;
+  stroke: #131925;
+  stroke-width: 1.75;
 }
 
 .tier-sidebar-live circle {
@@ -395,6 +403,8 @@ button:focus-visible {
   color: #e9ecf1;
 }
 
+.tier-sidebar .tier-sidebar-notes:hover,
+.tier-sidebar .tier-sidebar-notes[aria-pressed='true'],
 .tier-sidebar .tier-sidebar-settings:hover,
 .tier-sidebar .tier-sidebar-settings[aria-pressed='true'] {
   color: #e9ecf1;
@@ -418,9 +428,24 @@ button:focus-visible {
 }
 
 .tier-sidebar button:hover .tier-sidebar-tip,
-.tier-sidebar button:focus-visible .tier-sidebar-tip {
+.tier-sidebar button:focus-visible .tier-sidebar-tip,
+.tier-sidebar .tier-sidebar-tip[data-pinned] {
   opacity: 1;
   transform: translate(0, -50%);
+}
+
+.tier-sidebar-tip[data-pinned]::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  margin-right: -0.2188rem;
+  border: solid var(--border);
+  border-width: 0 0 0.0625rem 0.0625rem;
+  background: #1d273a;
+  transform: translateY(-50%) rotate(45deg);
 }
 
 .tier-sidebar-tip {
@@ -1967,7 +1992,7 @@ li[data-selected] .build-asset {
   transition: filter var(--select-motion), opacity var(--select-motion);
 }
 
-/* 티어표 맨 위로 버튼(창 오른쪽 아래) */
+/* 맨 위로 버튼(창 오른쪽 아래): 어두운 원에 파란 셰브런 */
 .scroll-top {
   position: fixed;
   right: 1.5rem;
@@ -1975,17 +2000,16 @@ li[data-selected] .build-asset {
   z-index: 20;
   display: grid;
   place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  border: 0.0625rem solid #ffffff24;
-  border-radius: 0.75rem;
-  background: #1d273acc;
-  -webkit-backdrop-filter: blur(0.5rem);
-  backdrop-filter: blur(0.5rem);
-  color: #e9ecf1;
-  box-shadow: 0 0.5rem 1.5rem #00000059;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 0.0625rem solid #ffffff1f;
+  border-radius: 50%;
+  background: #0f1522;
+  color: var(--accent);
+  box-shadow: 0 0.375rem 1rem #0000004d;
   cursor: pointer;
-  transition: border-color 100ms ease-out, color 100ms ease-out;
+  transition: background-color var(--select-motion), color var(--select-motion), transform var(--select-motion);
   animation: scroll-top-in 160ms ease-out;
 }
 
@@ -2005,13 +2029,16 @@ li[data-selected] .build-asset {
 
 @media (hover: hover) {
   .scroll-top:hover {
-    border-color: #ffffff40;
-    color: #e9ecf1;
+    background: #1a2233;
   }
 }
 
+.scroll-top:active {
+  transform: scale(0.94);
+}
+
 .scroll-top:focus-visible {
-  outline: 0.125rem solid var(--accent-surface);
+  outline: 0.125rem solid #e9ecf1;
   outline-offset: 0.125rem;
 }
 
@@ -3629,9 +3656,10 @@ li[data-selected] .build-asset {
   border-radius: 0.375rem;
 }
 
+.rift-matchup-anchor { cursor: pointer; }
+
 .rift-matchup-anchor:focus-visible {
-  outline: 0.125rem solid var(--accent);
-  outline-offset: 0.125rem;
+  outline: none;
 }
 
 .rift-matchup-grid .counter-portrait {
@@ -3989,6 +4017,10 @@ button.settings-row { inline-size: 100%; border: 0; background: transparent; col
 button.settings-row:hover { background: #1f2838; }
 button.settings-row:focus-visible { outline: 2px solid #00b0ff; outline-offset: -2px; }
 .settings-link-arrow { flex: none; font-size: 18px; color: #9facc6; }
+.settings-actions { display: flex; flex: none; gap: 8px; }
+.settings-action { padding: 6px 14px; border: 1px solid #2c3a52; border-radius: 6px; background: #1f2838; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.settings-action:hover { background: #2a3548; }
+.settings-action:focus-visible { outline: none; }
 .home-art-page { display: flex; flex-direction: column; gap: 16px; padding: 24px 28px; }
 .home-art-page > .augment-search { flex: none; inline-size: 18rem; align-self: flex-end; }
 .home-art-retry { border: 0; background: transparent; padding: 0; color: #00b0ff; font: inherit; cursor: pointer; }
@@ -5468,6 +5500,361 @@ html[data-champ-select=""] .title-bar::after {
 .home-notes { display: flex; flex-direction: column; gap: 14px; padding: 40px 28px 31px; flex: 1; min-height: 0; }
 .home-notes-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1rem; }
 .home-notes-head h2 { margin: 0; font-size: 18px; }
+.app-notes-page { flex: none; width: 100%; max-width: 52rem; margin-inline: auto; }
+.app-notes-list { min-width: 0; }
+.app-notes-page p { margin: 0; font-size: 0.875rem; line-height: 1.7; word-break: keep-all; }
+.app-notes-hero { position: relative; isolation: isolate; display: flex; flex-direction: column; justify-content: flex-end; gap: 0.375rem; min-height: 23rem; padding: 1.75rem; overflow: hidden; border-radius: 0.75rem; background: var(--surface); text-shadow: 0 1px 8px rgb(0 0 0 / 0.75); }
+.app-notes-art { position: absolute; inset: 0; z-index: -1; background-position: center 40%; background-size: cover; animation: home-backdrop-in 900ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.app-notes-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to bottom, rgb(15 20 31 / 0.1) 20%, rgb(15 20 31 / 0.92)); }
+@media (prefers-reduced-motion: reduce) { .app-notes-art { animation: none; } }
+.app-notes-hero h1 { margin: 0; font-size: 0.875rem; font-weight: 500; }
+.app-notes-hero h1 span { margin-left: 0.375rem; color: var(--accent); }
+.app-notes-page .app-notes-hero .app-notes-headline { font-size: clamp(1.5rem, 4.5vw, 2.25rem); line-height: 1.25; text-wrap: balance; }
+.app-notes-nav { position: sticky; top: -0.75rem; z-index: 1; display: flex; gap: 0.375rem; padding: 0.625rem 0; overflow-x: auto; background: var(--app-background); }
+.app-notes-nav button { flex: none; padding: 0.3125rem 0.75rem; border: 0; border-radius: 999px; background: var(--surface); color: var(--muted); font: inherit; font-size: 0.8125rem; font-variant-numeric: tabular-nums; cursor: pointer; transition: background-color var(--select-motion), color var(--select-motion), transform var(--select-motion); }
+.app-notes-nav button:hover { background: var(--border); color: #f0f0f3; }
+.app-notes-nav button:active { transform: scale(0.96); }
+.app-notes-nav button:focus-visible { outline: 2px solid var(--muted); outline-offset: -2px; }
+.app-notes-page article { padding-top: 1.5rem; scroll-margin-top: 2.5rem; }
+.app-notes-page article > header { margin-bottom: 0.875rem; }
+.app-notes-page h2 { display: flex; align-items: center; gap: 0.75rem; margin: 0 0 0.375rem; font-size: 1.375rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.app-notes-page h2::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.app-notes-page time { order: 1; font-size: 0.75rem; color: var(--muted); }
+.app-notes-page .app-notes-headline { font-size: 1rem; }
+.app-notes-page .app-notes-intro { color: var(--muted); }
+.app-notes-page article section { display: flex; flex-direction: column; margin-top: 0.5rem; padding: 0.5rem 0.5rem 0; border-radius: 0.625rem; background: var(--surface); }
+.app-notes-page article section > div { min-width: 0; }
+.app-notes-page [data-tag="improved"] { --tag: var(--kda-3); }
+.app-notes-page [data-tag="changed"] { --tag: var(--muted); }
+.app-notes-page [data-tag="fixed"] { --tag: var(--kda-5); }
+.app-notes-page h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0 0 0.25rem; font-size: 0.9375rem; font-weight: 500; }
+.app-notes-page h3 span { --tag: var(--accent); padding: 0.0625rem 0.4375rem; border-radius: 999px; background: color-mix(in srgb, var(--tag) 14%, transparent); color: var(--tag); font-size: 0.6875rem; }
+.app-notes-page h3 span[data-tag="improved"] { --tag: var(--kda-3); }
+.app-notes-page h3 span[data-tag="changed"] { --tag: var(--muted); }
+.app-notes-page h3 span[data-tag="fixed"] { --tag: var(--kda-5); }
+.app-notes-page ul { margin: 0.75rem 0 0; padding-left: 1.25rem; display: grid; gap: 0.5rem; font-size: 0.875rem; line-height: 1.7; color: #c8d0e0; }
+.app-notes-page li::marker { color: var(--muted); }
+.app-notes-page li { word-break: keep-all; }
+.app-notes-nav button[aria-current] { background: var(--border); color: #f0f0f3; }
+.app-notes-nav time { display: none; }
+.app-notes-page .app-notes-summary { display: flex; flex-wrap: wrap; gap: 0.375rem; margin: 0.375rem 0 0; padding: 0; list-style: none; }
+.app-notes-summary li { --tag: var(--accent); padding: 0.1875rem 0.625rem; border-radius: 999px; background: color-mix(in srgb, var(--tag) 18%, rgb(15 20 31 / 0.7)); color: var(--tag); font-size: 0.75rem; }
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .app-notes-page article section { animation: app-notes-rise linear both; animation-timeline: view(); animation-range: entry 0% entry 60%; }
+  }
+}
+.app-notes-go { display: inline-flex; align-items: center; gap: 0.25rem; margin-top: 0.75rem; padding: 0.3125rem 0.75rem; border: 0; border-radius: 999px; background: #2b3447; color: #e9ecf1; font: inherit; font-size: 0.75rem; cursor: pointer; transition: background-color var(--select-motion), transform var(--select-motion); }
+.app-notes-go:hover { background: #374259; }
+.app-notes-go:active { transform: scale(0.96); }
+.app-notes-go:focus-visible { outline: 2px solid var(--muted); outline-offset: -2px; }
+.app-notes-card-body { display: flex; flex: 1; flex-direction: column; align-items: flex-start; padding: 1rem; }
+.app-notes-card-body > :has(+ .app-notes-go) { margin-bottom: 0.75rem; }
+.app-notes-card-body h3 { margin-bottom: 0.625rem; font-size: 1.1875rem; line-height: 1.4; }
+.app-notes-card-body p { color: #d5dbe8; font-size: 0.9375rem; }
+.app-notes-card-body .app-notes-go { margin-top: auto; }
+
+.app-notes-preview {
+  --preview-shape: #74819b;
+  --preview-face: #192030;
+  --preview-icon-size: 2.5rem;
+  --preview-min-height: 8.5rem;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--preview-min-height);
+  border-radius: 0.375rem;
+  background: var(--app-background);
+  color: var(--muted);
+  font-size: 0.9375rem;
+  line-height: 1.25;
+  pointer-events: none;
+  user-select: none;
+}
+.app-notes-preview img { display: block; width: min(var(--preview-icon-size), 100%); aspect-ratio: 1; border-radius: 0.375rem; object-fit: cover; }
+[data-preview="win"] .app-notes-preview {
+  --preview-min-height: 9.5rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  gap: 0.625rem 0.75rem;
+  padding-inline: clamp(0.5rem, 4%, 1rem);
+}
+.app-notes-preview-team { display: flex; gap: 0.25rem; }
+.app-notes-preview-team + .app-notes-preview-team { justify-content: flex-end; }
+.app-notes-preview-team img { flex: none; width: min(var(--preview-icon-size), calc((100% - 1rem) / 5)); }
+.app-notes-preview-rate { color: var(--accent); font-size: 1.5rem; font-weight: 500; }
+.app-notes-preview-rate + .app-notes-preview-rate { justify-self: end; color: var(--match-loss); }
+.app-notes-preview-bar { grid-column: 1 / -1; height: 0.875rem; overflow: hidden; border-radius: 999px; background: var(--match-loss); }
+.app-notes-preview-bar span { display: block; width: 46%; height: 100%; background: var(--accent-surface); }
+
+[data-preview="build"] .app-notes-preview { --preview-min-height: 7.5rem; gap: clamp(0.5rem, 4%, 1rem); padding-inline: 0.75rem; }
+[data-preview="build"] .app-notes-preview > img {
+  flex: none;
+  width: min(4.5rem, 28%);
+  border-radius: 0.625rem;
+  outline: 2px solid var(--good);
+  outline-offset: 2px;
+}
+.app-notes-preview-arrow { font-size: 2rem; }
+.app-notes-preview-build { width: min(13rem, 65%); min-width: 0; color: var(--good); }
+.app-notes-preview-slots { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.25rem; margin-top: 0.5rem; }
+.app-notes-preview-slots span { aspect-ratio: 1; border-radius: 0.25rem; background: var(--preview-shape); }
+
+[data-preview="search"] .app-notes-preview {
+  --preview-min-height: 11.5rem;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.375rem;
+  padding: 0.5rem clamp(0.75rem, 8%, 2rem);
+}
+.app-notes-preview-field {
+  padding: 0.4375rem 0.875rem;
+  border: 1px solid var(--preview-shape);
+  border-radius: 999px;
+  background: var(--preview-face);
+}
+.app-notes-preview-result { display: flex; align-items: center; gap: 0.625rem; margin-inline: 0.5rem; color: var(--good); }
+.app-notes-preview-result img { flex: none; width: min(var(--preview-icon-size), 24%); }
+.app-notes-preview-result span { margin-left: auto; color: #f5c451; }
+.app-notes-preview-result + .app-notes-preview-result span { color: var(--muted); }
+
+[data-preview="lanes"] .app-notes-preview { --preview-min-height: 7rem; gap: clamp(0.375rem, 4%, 1.25rem); padding-inline: 0.5rem; }
+.app-notes-preview-lane { display: grid; justify-items: center; gap: 0.75rem; white-space: nowrap; }
+.app-notes-preview-lane .lane-icon { width: clamp(1.5rem, 7vw, var(--preview-icon-size)); height: auto; aspect-ratio: 1; color: var(--good); }
+
+[data-preview="notification"] .app-notes-preview { --preview-min-height: 9.5rem; flex-direction: column; gap: 0.625rem; padding: 0.5rem; }
+.app-notes-preview-bell { position: relative; width: var(--preview-icon-size); height: var(--preview-icon-size); color: var(--good); }
+.app-notes-preview-bell svg { display: block; width: 100%; height: 100%; }
+.app-notes-preview-bell span {
+  position: absolute;
+  top: -0.25rem;
+  right: -0.375rem;
+  display: grid;
+  place-items: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 50%;
+  background: var(--rate-high);
+  color: var(--app-background);
+  font-size: 0.875rem;
+}
+.app-notes-preview-notification {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.375rem 0.875rem;
+  border: 1px solid var(--preview-shape);
+  border-radius: 0.5rem;
+  background: var(--preview-face);
+  color: var(--good);
+}
+.app-notes-preview-notification img { flex: none; width: min(var(--preview-icon-size), 24%); }
+
+.app-notes-preview-row { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.app-notes-preview-stack { display: grid; gap: 0.375rem; width: min(21rem, 92%); min-width: 0; }
+.app-notes-preview-row > svg, .app-notes-preview-chip > svg,
+[data-preview="apply"] .app-notes-preview-stack svg {
+  flex: none;
+  width: clamp(1.25rem, 5vw, var(--preview-icon-size));
+  height: auto;
+  aspect-ratio: 1;
+}
+.app-notes-preview-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  padding: 0.3125rem 0.625rem;
+  border: 1px solid var(--preview-shape);
+  border-radius: 0.375rem;
+  background: var(--preview-face);
+  color: var(--good);
+  white-space: nowrap;
+}
+
+.app-notes-preview-window {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  width: min(29rem, 92%);
+  border: 2px solid var(--preview-shape);
+  border-radius: 0.5rem;
+  background: var(--preview-face);
+}
+.app-notes-preview-window .app-notes-preview-stack { align-self: center; width: auto; padding: 0.625rem; }
+.app-notes-preview-window .app-notes-preview-field svg, .app-notes-preview-sidebar svg { width: 1.625rem; height: 1.625rem; }
+.app-notes-preview-sidebar {
+  display: grid;
+  place-items: center;
+  gap: 0.375rem;
+  padding: 0.625rem;
+  border-right: 2px solid var(--preview-shape);
+}
+.app-notes-preview-sidebar .app-notes-preview-chip { padding: 0.25rem; }
+
+[data-preview="matches"] .app-notes-preview { --preview-min-height: 13.5rem; }
+.app-notes-preview-match {
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--preview-shape);
+  border-inline-start: 0.25rem solid currentColor;
+  border-radius: 0.25rem;
+  background: var(--preview-face);
+  color: var(--kda-3);
+}
+.app-notes-preview-match[data-loss] { color: var(--match-loss); }
+.app-notes-preview-teams { justify-content: space-between; }
+.app-notes-preview-teams .app-notes-preview-team { flex: 1; min-width: 0; }
+.app-notes-preview-player { flex: 1; min-width: 0; }
+.app-notes-preview-player img { width: 100%; }
+.app-notes-preview-player .app-notes-preview-field,
+.app-notes-preview-tier .app-notes-preview-field,
+.app-notes-preview-taskbar .app-notes-preview-field { padding: 0; border: 0; background: var(--preview-shape); }
+.app-notes-preview-player .app-notes-preview-field { display: block; margin-top: 0.375rem; height: 0.4375rem; }
+.app-notes-preview-graph { display: block; width: 100%; height: 2.625rem; }
+.app-notes-preview-graph path:first-child { stroke: var(--preview-shape); stroke-width: 2; }
+
+[data-preview="history"] .app-notes-preview { --preview-icon-size: 3.5rem; }
+[data-preview="history"] .app-notes-preview-row { flex-direction: column; gap: 1rem; }
+.app-notes-preview-timeline {
+  display: flex;
+  gap: clamp(1.5rem, 9vw, 3.5rem);
+  padding-inline: 0.75rem;
+  border-top: 3px solid var(--preview-shape);
+  color: var(--kda-3);
+  font-size: 1.0625rem;
+}
+.app-notes-preview-timeline > span { display: grid; justify-items: center; gap: 0.5rem; }
+.app-notes-preview-timeline > span + span, .app-notes-preview-movement > span + span { color: var(--match-loss); }
+.app-notes-preview-dot { flex: none; width: 0.75rem; height: 0.75rem; border-radius: 50%; background: currentColor; }
+.app-notes-preview-timeline .app-notes-preview-dot { width: 1rem; height: 1rem; margin-top: calc(-0.5rem - 1.5px); }
+
+[data-preview="aram"] .app-notes-preview, [data-preview="bench"] .app-notes-preview { --preview-min-height: 9.25rem; }
+[data-preview="aram"] .app-notes-preview-stack, [data-preview="bench"] .app-notes-preview-stack,
+[data-preview="tools"] .app-notes-preview-stack { width: min(17rem, 92%); justify-items: center; }
+[data-preview="aram"] .app-notes-preview-chip, [data-preview="fix"] .app-notes-preview-chip,
+[data-preview="improvements"] .app-notes-preview-chip:last-child svg:last-child { color: var(--kda-3); }
+[data-preview="bench"] .app-notes-preview-team img:last-child { outline: 2px solid var(--kda-5); outline-offset: 1px; }
+[data-preview="bench"] .app-notes-preview-chip { justify-self: end; color: var(--kda-5); }
+.app-notes-preview-screen {
+  position: relative;
+  width: min(19rem, 92%);
+  height: 5.75rem;
+  overflow: hidden;
+  border: 2px solid var(--preview-shape);
+  border-radius: 0.375rem;
+  background: var(--preview-face);
+}
+.app-notes-preview-screen > svg { display: block; width: 100%; height: 100%; }
+.app-notes-preview-screen > svg path:first-child { fill: #586f6d; }
+.app-notes-preview-screen > svg path:nth-child(2) { stroke: #e0d59e; }
+.app-notes-preview-screen > svg path:last-child { stroke: var(--good); }
+.app-notes-preview-screen .app-notes-preview-row { position: absolute; inset: auto 0 0.375rem; justify-content: center; }
+.app-notes-preview-movement { color: var(--kda-3); font-size: 1.25rem; }
+[data-preview="improvements"] .app-notes-preview-chip,
+[data-preview="redetect"] .app-notes-preview-chip,
+[data-preview="fix"] .app-notes-preview-chip { min-height: 5.25rem; }
+[data-preview="improvements"] .app-notes-preview-chip { min-width: min(4.5rem, 21vw); }
+[data-preview="redetect"] .app-notes-preview-chip { padding-inline: clamp(0.75rem, 5%, 1.5rem); font-size: 1.125rem; }
+
+[data-preview="augments"] .app-notes-preview, [data-preview="updater"] .app-notes-preview { --preview-min-height: 11rem; }
+.app-notes-preview-augment {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(2.75rem, 17vw, 5.25rem);
+  height: 7rem;
+  border: 2px solid var(--preview-shape);
+  border-radius: 0.375rem;
+  background: var(--preview-face);
+  color: #e9bb67;
+}
+.app-notes-preview-augment:nth-child(2) { color: var(--muted); }
+.app-notes-preview-augment:nth-child(3) { color: #ca9877; }
+.app-notes-preview-augment > svg { width: clamp(1.75rem, 9vw, var(--preview-icon-size)); height: auto; aspect-ratio: 1; }
+.app-notes-preview-augment .app-notes-preview-chip { position: absolute; inset: auto 0.25rem 0.25rem auto; padding: 0.0625rem 0.3125rem; color: inherit; }
+
+[data-preview="settings"] .app-notes-preview { --preview-min-height: 11.75rem; }
+.app-notes-preview-setting {
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.1875rem 0.625rem;
+  border: 1px solid var(--preview-shape);
+  border-radius: 0.375rem;
+  background: var(--preview-face);
+}
+.app-notes-preview-setting span {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  width: 2.625rem;
+  padding: 0.125rem;
+  border: 1px solid var(--preview-shape);
+  border-radius: 999px;
+  background: #24645c;
+}
+.app-notes-preview-setting span::after { content: ''; width: 0.875rem; height: 0.875rem; border-radius: 50%; background: var(--good); }
+
+[data-preview="select"] .app-notes-preview, [data-preview="tiers"] .app-notes-preview { --preview-min-height: 12.5rem; }
+[data-preview="select"] .app-notes-preview-stack, [data-preview="tiers"] .app-notes-preview-stack { width: min(22rem, 64vw); }
+.app-notes-preview-tier { color: #e9bb67; }
+.app-notes-preview-tier:nth-child(2) { color: var(--muted); }
+.app-notes-preview-tier:nth-child(3) { color: #ca9877; }
+.app-notes-preview-tier img { flex: none; width: min(var(--preview-icon-size), 27%); }
+.app-notes-preview-tier .app-notes-preview-field { width: 72%; height: 0.625rem; }
+.app-notes-preview-tier:nth-child(2) .app-notes-preview-field { width: 54%; }
+.app-notes-preview-tier:nth-child(3) .app-notes-preview-field { width: 36%; }
+
+.app-notes-preview-file {
+  display: grid;
+  place-items: center;
+  width: clamp(5rem, 22vw, 7rem);
+  height: 7rem;
+  padding: 0.375rem;
+  border-radius: 0.25rem;
+  clip-path: polygon(0 0, calc(100% - 1rem) 0, 100% 1rem, 100% 100%, 0 100%);
+  background: var(--preview-shape);
+  color: var(--app-background);
+}
+[data-preview="apply"] .app-notes-preview-stack { width: clamp(1.25rem, 7vw, 2.5rem); justify-items: center; }
+[data-preview="apply"] .app-notes-preview-slots { width: 100%; grid-template-columns: 1fr; margin-top: 0; }
+[data-preview="aram"] .app-notes-preview-team, [data-preview="bench"] .app-notes-preview-team,
+[data-preview="tools"] .app-notes-preview-team { width: 100%; justify-content: center; }
+[data-preview="tray"] .app-notes-preview { --preview-min-height: 8rem; }
+.app-notes-preview-taskbar {
+  width: min(22rem, 92%);
+  padding: 0.5rem;
+  border: 2px solid var(--preview-shape);
+  border-radius: 0.375rem;
+  background: var(--preview-face);
+}
+.app-notes-preview-taskbar .app-notes-preview-field { flex: 1; height: 0.75rem; }
+
+@keyframes app-notes-rise { from { opacity: 0.2; translate: 0 1.25rem; } to { opacity: 1; translate: 0 0; } }
+@media (min-width: 64rem) {
+  .app-notes-page { display: grid; grid-template-columns: minmax(0, 52rem) 7rem; justify-content: center; column-gap: 1.5rem; max-width: none; }
+  .app-notes-hero, .app-notes-list { grid-column: 1; }
+  .app-notes-nav { grid-column: 2; grid-row: 1 / span 2; align-self: start; top: 0; flex-direction: column; gap: 0; padding: 0; overflow: visible; background: none; }
+  .app-notes-nav button { position: relative; display: grid; justify-items: start; padding: 0.5rem 0.5rem 0.5rem 1.5rem; border-radius: 0.5rem; background: none; font-size: 0.875rem; }
+  .app-notes-nav button::before { content: ''; position: absolute; left: 0.5rem; top: 0; bottom: 0; width: 1px; background: var(--border); }
+  .app-notes-nav button:first-child::before { top: 1.05rem; }
+  .app-notes-nav button:last-child::before { bottom: calc(100% - 1.05rem); }
+  .app-notes-nav button::after { content: ''; position: absolute; left: calc(0.5rem - 3px); top: calc(1.05rem - 3px); width: 7px; height: 7px; border-radius: 50%; background: var(--muted); transition: background-color var(--select-motion), box-shadow var(--select-motion), scale var(--select-motion); }
+  .app-notes-nav button:hover { background: var(--surface); }
+  .app-notes-nav button[aria-current] { background: none; }
+  .app-notes-nav button[aria-current]::after { background: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); scale: 1.25; }
+  .app-notes-nav time { display: block; font-size: 0.6875rem; color: var(--muted); }
+  .app-notes-page article { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.625rem; scroll-margin-top: 0; }
+  .app-notes-page article > header { grid-column: 1 / -1; margin-bottom: 0.25rem; }
+  .app-notes-page article > section { margin-top: 0; }
+  .app-notes-page article > section:first-of-type,
+  .app-notes-page article > section:last-child:nth-of-type(even) { grid-column: 1 / -1; }
+  .app-notes-page article > section:first-of-type .app-notes-preview,
+  .app-notes-page article > section:last-child:nth-of-type(even) .app-notes-preview { --preview-icon-size: 3rem; }
+  .app-notes-page article > section:first-of-type .app-notes-preview { min-height: max(11rem, var(--preview-min-height)); }
+  [data-preview="select"] .app-notes-preview, [data-preview="tiers"] .app-notes-preview { --preview-min-height: 14rem; }
+  .app-notes-page article > section:first-of-type[data-preview="win"] .app-notes-preview { padding-inline: min(12%, 6rem); }
+}
 .home-notes-head h2, .home-notes-link { text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
 .home-notes-link {
   color: var(--muted);
@@ -5666,7 +6053,7 @@ html[data-champ-select=""] .title-bar::after {
   overflow: hidden;
   background: var(--app-background);
 }
-.match-ranked { display: grid; grid-template-columns: repeat(2, 14rem); gap: 1rem; align-items: start; justify-content: center; border-left: 1px solid #2a3549; }
+.match-ranked { display: grid; grid-template-columns: repeat(2, 14rem); gap: 2.5rem; align-items: start; justify-content: center; border-left: 1px solid #2a3549; }
 .match-ranked-queue > h2 { padding-left: 0.4rem; margin-top: -0.125rem; border-left: 3px solid var(--accent); line-height: 1.1; }
 .match-ranked-queue + .match-ranked-queue > h2 { border-left-color: #d5a038; }
 .match-ranked-queue { display: grid; gap: 0.25rem; align-content: start; }
@@ -6071,7 +6458,7 @@ html[data-champ-select=""] .title-bar::after {
 .match-row-teams { display: grid; grid-template-columns: repeat(2, minmax(0, 9.5rem)); justify-content: end; gap: 0.5rem; }
 .match-row-teams ul { display: grid; align-content: start; gap: 0.0625rem; line-height: 1rem; margin: 0; padding: 0; list-style: none; }
 .match-row-teams li { min-width: 0; }
-.match-row-teams [data-me='true'] { color: #e9ecf1; font-weight: 700; }
+.match-row-teams [data-me='true'] { color: #e9ecf1; }
 .match-row-person { display: flex; align-items: center; gap: 0.25rem; min-width: 0; }
 .match-row-person.is-link { cursor: pointer; }
 .match-row-person.is-link:hover > span, .match-row-person.is-link:focus-visible > span { text-decoration: underline; }
@@ -6521,7 +6908,7 @@ html[data-champ-select=""] .title-bar::after {
   inline-size: 4.75rem; block-size: 1.75rem; border-radius: 999px; background: #233249;
   transition: transform 280ms cubic-bezier(0.3, 1.35, 0.5, 1);
 }
-.summoner-suggest-tabs[data-tab='favorite'] .summoner-suggest-tab-pill { transform: translateX(5rem); }
+.summoner-suggest-tabs[data-tab='recent'] .summoner-suggest-tab-pill { transform: translateX(5rem); }
 .summoner-suggest-panel .summoner-suggest-tabs button[role='tab'] {
   position: relative; inline-size: 4.75rem; block-size: 1.75rem; padding: 0; text-align: center;
 }
@@ -6760,22 +7147,6 @@ html[data-champ-select=""] .title-bar::after {
 .home-search .home-go:disabled { background: none; color: #9facc6; opacity: 1; }
 .home-search .home-go:not(:disabled) { background: none; color: #3cc4ff; }
 .home-search input::selection { background: #2a3549; color: #e9ecf1; }
-.home-recent { display: flex; justify-content: center; gap: 6px; width: min(560px, 100%); min-height: 26px; }
-.home-recent-chip {
-  display: flex; align-items: center; min-width: 0; height: 26px; border: 1px solid #ffffff1f;
-  border-radius: 13px; background: #0f1522cc; color: #e9ecf1; transition: background-color var(--select-motion);
-}
-.home-recent-chip:hover, .home-recent-chip:focus-within { background: #1f2838; }
-.home-recent-chip button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.home-recent-chip .home-recent-search {
-  display: flex; align-items: center; gap: 4px; min-width: 0; height: 100%; padding: 0 8px; border-radius: 13px; font-size: 12px;
-}
-.home-recent .match-profile-icon { flex: none; width: 20px; height: 20px; border-radius: 50%; }
-.home-recent .match-profile-icon img { width: 100%; height: 100%; object-fit: cover; }
-.home-recent-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-recent small, .home-recent-star { flex: none; white-space: nowrap; }
-.home-recent small { font-size: 11px; color: var(--muted); }
-.home-recent-star { color: #d5a038; }
 .home-search .home-clear { background: #2a3549; color: var(--muted); }
 .home-search .home-clear:hover { background: #2a3549; color: #e9ecf1; }
 .home-search .home-go:not(:disabled):hover { transform: none; }
@@ -6840,12 +7211,21 @@ html[data-champ-select=""] .title-bar::after {
   align-content: center;
   gap: 0.375rem;
   padding: 0.625rem 0.75rem;
-  border-radius: 0.75rem;
 }
 
-/* 팀 색을 은은하게 깐다 */
-.ingame-team-header.ingame-blue { background: rgb(33 156 224 / 0.18); }
-.ingame-team-header.ingame-red { background: rgb(215 39 25 / 0.18); }
+/* 팀 칸을 따로 두지 않고 화면 위쪽을 가장자리까지 블루에서 레드로 잇고 아래로 사라지게 한다 */
+.app:has(> .ingame-info) { position: relative; isolation: isolate; }
+.app:has(> .ingame-info)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 11.5rem;
+  z-index: -1;
+  background: linear-gradient(90deg, rgb(33 156 224 / 0.32), rgb(33 156 224 / 0) 50%, rgb(215 39 25 / 0.32));
+  mask-image: linear-gradient(#000 70%, transparent);
+}
 
 .ingame-team-header h2,
 .ingame-team-details {
@@ -6862,7 +7242,7 @@ html[data-champ-select=""] .title-bar::after {
 
 .ingame-team-header h2 { justify-content: space-between; font-size: 0.9375rem; color: var(--team-color); }
 /* 팀 이름은 바깥쪽, 색은 파워 그래프와 같게 */
-.ingame-team-name { font-size: 1.25rem; white-space: nowrap; }
+.ingame-team-name { font-size: 1.25rem; font-weight: 700; white-space: nowrap; }
 .ingame-blue .ingame-team-name { color: #219ce0; }
 .ingame-red .ingame-team-name { color: #ff5a4d; }
 .ingame-red h2,
@@ -6870,40 +7250,27 @@ html[data-champ-select=""] .title-bar::after {
 .ingame-red .ingame-damage-bar,
 .ingame-red .ingame-damage-labels { flex-direction: row-reverse; }
 
-/* 승률은 밴 옆, 평균 티어와 피해 막대 사이 가운데에 둔다. 가운데 줄 높이는 고정해 팀 칸 높이를 유지한다. */
-.ingame-team-header { grid-template-columns: 1fr auto; grid-template-rows: auto 3.875rem auto; }
-.ingame-team-header.ingame-red { grid-template-columns: auto 1fr; }
-/* 제목 줄이 같은 열을 써서 승률 칸이 평균 티어 글자 가운데 아래에 온다. */
-.ingame-team-header h2 { grid-area: 1 / 1 / 2 / -1; display: grid; grid-template-columns: subgrid; }
-.ingame-team-header .ingame-team-name { grid-area: 1 / 1; justify-self: start; }
-.ingame-team-header .ingame-average { grid-area: 1 / 2; justify-self: end; }
-.ingame-team-header.ingame-red .ingame-team-name { grid-column: 2; justify-self: end; }
-.ingame-team-header.ingame-red .ingame-average { grid-column: 1; justify-self: start; }
+/* 팀 칸은 바깥쪽 정렬로 팀 이름·평균 티어·밴. 예상 승률은 가운데 그래프 위에 둔다. */
+.ingame-team-header { grid-template-rows: 3.25rem 2.5rem auto; }
+.ingame-team-header h2 { grid-row: 1; flex-direction: column; justify-content: flex-start; align-items: flex-start; gap: 0.25rem; }
+.ingame-team-header.ingame-red h2 { align-items: flex-end; }
 .ingame-team-header .ingame-team-details { display: contents; }
-.ingame-team-header .ingame-bans { grid-area: 2 / 1; align-self: end; }
-.ingame-team-header .ingame-damage { grid-area: 3 / 1 / 4 / -1; margin-top: 0.25rem; }
-.ingame-team-header.ingame-red .ingame-bans { grid-column: 2; }
-.ingame-team-header.ingame-red .ingame-prediction { grid-column: 1; }
+.ingame-team-header .ingame-bans { grid-row: 2; align-self: end; }
+.ingame-team-header .ingame-damage { grid-row: 3; margin-top: 0.25rem; }
 
-.ingame-prediction {
-  grid-area: 2 / 2;
-  align-self: center;
-  justify-self: center;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 5.5rem;
-  height: 2.875rem;
-  padding: 0 0.625rem;
-  border-radius: 0.5rem;
-  line-height: 1;
-}
-
-/* 승률 칸은 팀 색으로 꽉 채운다 */
-.ingame-blue .ingame-prediction { background: #1b7fbc; }
-.ingame-red .ingame-prediction { background: #c42b20; }
-.ingame-prediction strong { color: #fff; font-size: 2rem; font-weight: 400; font-variant-numeric: tabular-nums; }
-.ingame-prediction small { margin-left: 0.0625rem; font-size: 1rem; opacity: 0.8; }
+.ingame-duel { width: 100%; color: var(--muted); line-height: 1; }
+.ingame-duel-row { display: flex; align-items: center; gap: 0.5rem; height: 1.25rem; }
+/* 넓은 화면에서는 막대만 가운데 열 밖의 빈 곳까지 늘린다. 그래프와 팀 칸 크기는 그대로. */
+@media (min-width: 70rem) { .ingame-duel { width: 32rem; margin-left: calc(50% - 16rem); justify-self: start; } }
+.ingame-duel strong { font-size: 1.375rem; line-height: 1; position: relative; top: -0.22em; }
+.ingame-duel [data-side='blue'] { --duel-color: #219ce0; --duel-fill: #219ce0; }
+.ingame-duel [data-side='red'] { --duel-color: #ff5a4d; --duel-fill: #d72719; }
+.ingame-duel strong[data-side] { color: var(--duel-color); }
+.ingame-duel-bar { display: flex; flex: 1; min-width: 0; height: 0.375rem; }
+.ingame-duel-bar span[data-side] { flex-basis: 0; background: var(--duel-fill); }
+/* 사선으로 맞붙는다. 겹침 4px, 사선 6px이라 틈은 2px */
+.ingame-duel-bar span[data-side='blue'] { margin-right: -2px; clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+.ingame-duel-bar span[data-side='red'] { margin-left: -2px; clip-path: polygon(6px 0, 100% 0, 100% 100%, 0 100%); }
 
 .ingame-average,
 .ingame-bans {
@@ -6911,7 +7278,7 @@ html[data-champ-select=""] .title-bar::after {
   align-items: center;
   gap: 0.25rem;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 
 .ingame-average b { color: #e3e7ee; font-weight: 700; }
@@ -6928,15 +7295,15 @@ html[data-champ-select=""] .title-bar::after {
 .ingame-tier-badge[data-tier='MASTER'] { background: #843cff; color: #fff; }
 .ingame-tier-badge[data-tier='GRANDMASTER'] { background: #eb5757; color: #fff; }
 .ingame-tier-badge[data-tier='CHALLENGER'] { background: #f2d516; color: #3a3000; }
-.ingame-ban-label { margin-inline: 0.25rem; font-size: 0.6875rem; font-weight: 400; order: 1; align-self: flex-end; line-height: 1; }
+.ingame-ban-label { margin-inline: 0.25rem; color: #c3cbd8; font-size: 0.75rem; font-weight: 400; order: 1; align-self: flex-end; line-height: 1; }
 
 .ingame-ban {
   position: relative;
   display: grid;
   flex: none;
   place-items: center;
-  width: 1.875rem;
-  height: 1.875rem;
+  width: 2.0625rem;
+  height: 2.0625rem;
   overflow: hidden;
   border: 1px solid #2a3549;
   border-radius: 50%;
@@ -7020,15 +7387,13 @@ html[data-champ-select=""] .title-bar::after {
   position: relative;
   display: grid;
   align-content: center;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
-  padding-block: 0.25rem;
+  gap: 0.1875rem;
+  padding-block: 0.125rem;
 }
 
-/* 흐름에서 빼서 그래프 위치가 밀리지 않게 한다. */
 .ingame-game-line {
-  position: absolute;
-  top: 0.125rem;
-  inset-inline: 0;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -7102,67 +7467,93 @@ html[data-champ-select=""] .title-bar::after {
 .ingame-score { display: grid; gap: 0.125rem; }
 .ingame-score strong { font-size: 1.3125rem; font-weight: 400; }
 .ingame-score strong[data-higher='true'] { color: #82d9a6; }
+.ingame-score-anchor { justify-self: center; border-radius: 0.25rem; cursor: help; }
+.ingame-score-anchor:focus-visible { outline: 1px solid #ffffff66; outline-offset: 2px; }
+.counter-tooltip.ingame-score-tooltip { width: 15rem; padding: 0; overflow: hidden; border: 0; border-radius: 0.75rem; background: #202737; box-shadow: 0 0.75rem 2rem #000b, 0 0 0 1px #ffffff14; color: #e9ecf1; white-space: normal; text-align: center; line-height: 1.125rem; word-break: keep-all; font-variant-numeric: tabular-nums; }
+.ingame-score-tooltip div { padding: 0.875rem 1rem; }
+/* 챔피언 이름은 위, 점수는 막대 바로 위 양 끝 */
+.ingame-score-tooltip .ingame-score-names { margin-bottom: 0.125rem; }
+.ingame-score-tooltip p { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin: 0; }
+.ingame-score-tooltip small { overflow: hidden; min-width: 0; color: #e9ecf1; font-size: 0.875rem; line-height: 1.25rem; white-space: nowrap; text-overflow: ellipsis; }
+.ingame-score-tooltip b { font-size: 2rem; font-weight: 400; line-height: 2.25rem; }
+.ingame-score-tooltip b[data-lower='true'] { color: var(--muted); }
+.ingame-score-tooltip em { color: var(--muted); font-size: 0.875rem; font-style: normal; }
+.ingame-score-tooltip em[data-lead='blue'] { color: #29b9ff; }
+.ingame-score-tooltip em[data-lead='red'] { color: #ff5d6c; }
+.ingame-score-tooltip em svg { display: block; width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.ingame-score-tooltip i { display: block; height: 0.25rem; margin-top: 0.25rem; border-radius: 0.125rem; background: linear-gradient(90deg, #29b9ff var(--blue-share), #202737 var(--blue-share) calc(var(--blue-share) + 3px), #ff5d6c calc(var(--blue-share) + 3px)); }
+.ingame-score-tooltip footer { display: block; padding: 0.5625rem 1rem; background: #191f2d; color: var(--muted); font-size: 0.75rem; text-align: left; }
 
 .ingame-player {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   grid-template-rows: auto auto;
-  grid-template-areas: 'info champ loadout portrait' 'history history history record';
+  grid-template-areas: 'info loadout portrait' 'history history history';
   align-content: center;
   align-items: center;
   gap: 0.25rem 0.375rem;
   min-width: 0;
-  padding: 0.375rem 0.75rem;
+  /* 아래는 승패 밑줄(5px)이 여백을 먹어서 더 준다 */
+  padding: 0.125rem 0.75rem 0.8125rem;
 }
 
 .ingame-player.ingame-red {
-  grid-template-columns: auto auto auto minmax(0, 1fr);
-  grid-template-areas: 'portrait loadout champ info' 'record history history history';
+  grid-template-columns: auto auto minmax(0, 1fr);
+  grid-template-areas: 'portrait loadout info' 'history history history';
   text-align: right;
 }
 
+/* 초상화를 그래프 쪽으로 당긴다(PS Score 자리는 그대로) */
+.ingame-player.ingame-blue { padding-right: 0; margin-right: -0.25rem; }
+.ingame-player.ingame-red { padding-left: 0; margin-left: -0.25rem; }
+
 .ingame-player-info {
   grid-area: info;
+  align-self: center;
   display: grid;
   align-content: center;
-  gap: 0.1875rem;
+  gap: 0;
   min-width: 0;
 }
 
-.ingame-rank {
-  display: flex;
-  align-items: center;
-  gap: 0.3125rem;
-  min-width: 0;
-}
-
-.ingame-red .ingame-rank { flex-direction: row-reverse; }
-
-.ingame-identity { display: grid; grid-template-columns: 1.75rem 0.875rem minmax(0, 1fr); align-items: center; gap: 0.1875rem 0.3125rem; min-width: 0; }
-.ingame-identity > .ingame-tier-badge { grid-area: 1 / 1; justify-self: start; width: 1.75rem; }
-.ingame-identity > .ingame-name { grid-area: 1 / 2 / 2 / 4; }
-.ingame-identity > .ingame-lp { display: flex; gap: 0.5rem; grid-area: 2 / 1 / 3 / -1; min-width: 0; }
-.ingame-red .ingame-identity { grid-template-columns: minmax(0, 1fr) 0.875rem 1.75rem; }
-.ingame-red .ingame-identity > .ingame-tier-badge { grid-column: 3; justify-self: end; }
-.ingame-red .ingame-identity > .ingame-lp { flex-direction: row-reverse; }
-.ingame-red .ingame-identity > .ingame-name { grid-column: 1 / 3; }
-.ingame-season { overflow: hidden; color: var(--muted); font-size: 0.8125rem; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
-.ingame-season b { color: inherit; font-weight: 400; }
+.ingame-identity { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); align-items: center; gap: 0 0.3125rem; min-width: 0; }
+.ingame-identity > .ingame-tier-badge { grid-area: 2 / 1; justify-self: start; box-sizing: border-box; width: 1.75rem; height: 1rem; padding-top: 2px; }
+.ingame-identity > .ingame-lp { grid-area: 2 / 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ingame-identity > .ingame-name { grid-area: 1 / 1 / 2 / -1; }
+.ingame-red .ingame-identity { grid-template-columns: minmax(0, 1fr) 1.75rem; }
+.ingame-red .ingame-identity > .ingame-tier-badge { grid-column: 2; justify-self: end; }
+.ingame-red .ingame-identity > .ingame-lp { grid-column: 1; }
 .ingame-lp { color: var(--muted); font-size: 0.8125rem; line-height: 1.25; white-space: nowrap; }
 
-.ingame-name { display: block; min-width: 0; font-size: 0.9375rem; }
-.ingame-name strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ingame-name { display: block; min-width: 0; font-size: 0.9375rem; line-height: 1.125rem; translate: 0 1.625rem; }
+/* 닉네임을 내린 만큼 티어·LP 줄도 반만 내려 겹치지 않게 한다 */
+.ingame-identity > .ingame-tier-badge,
+.ingame-identity > .ingame-lp { translate: 0 1.8125rem; }
+.ingame-name { display: flex; justify-content: space-between; gap: 0.5rem; }
+.ingame-red .ingame-name { flex-direction: row-reverse; }
+.ingame-name strong { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ingame-name-reserve { flex: none; height: 0; overflow: hidden; visibility: hidden; white-space: pre; font-size: 0.8125rem; }
 .ingame-name [data-self='true'] { color: #00b0ff; }
+.ingame-name-tag { color: var(--muted); }
+/* 아래로 내린 닉네임 위를 .ingame-stats 상자가 덮으므로 이름·티어 묶음째 올린다(태그 없는 카드는 묶음에 translate가 있어 닉네임만 올리면 갇힌다).
+   빈 곳은 클릭을 받지 않아 아래 내용이 그대로 눌리고, 닉네임은 글자만 받는다 */
+.ingame-identity { position: relative; z-index: 1; pointer-events: none; }
+.ingame-name strong { pointer-events: auto; }
 .ingame-name.is-link { cursor: pointer; }
 .ingame-name.is-link:hover strong, .ingame-name.is-link:focus-visible strong { text-decoration: underline; }
-.ingame-rank, .ingame-stats { color: var(--muted); font-size: 0.8125rem; }
-.ingame-rank { min-height: 1rem; }
 .ingame-stats b { color: #e9ecf1; font-weight: 400; }
-.ingame-stats { grid-area: champ; font-size: 0.875rem; display: grid; justify-items: end; gap: 0.25rem; line-height: 1.375rem; white-space: nowrap; }
-.ingame-red .ingame-stats { justify-items: start; }
-/* KDA는 가운데 그래프 쪽, 승률은 바깥쪽 */
-.ingame-kda { display: flex; flex-direction: row-reverse; gap: 0.625rem; position: relative; top: 0.375rem; }
-.ingame-red .ingame-kda { flex-direction: row; }
+/* 이름·티어 줄 아래 한 줄: KDA(승률)와 챔피언 판수 */
+.ingame-stats { display: flex; align-items: center; gap: 0.625rem; min-width: 0; color: var(--muted); font-size: 0.8125rem; line-height: 1.25rem; white-space: nowrap; }
+/* KDA 위, 챔피언 판수 아래. 가운데 그래프 쪽에 붙인다 */
+.ingame-stats { flex-direction: column; align-items: flex-end; gap: 0; font-size: 0.8125rem; line-height: 0.9375rem; }
+.ingame-red .ingame-stats { align-items: flex-start; }
+.ingame-stats { translate: 0 -0.5rem; }
+.ingame-stats > * { max-width: 100%; }
+/* 상자가 닉네임 영역까지 덮으므로 빈 곳은 통과시키고 글자 위에서만 툴팁을 띄운다. */
+.ingame-stats { pointer-events: none; }
+.ingame-stats > * { pointer-events: auto; }
+.ingame-champion-games { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ingame-kda { display: flex; gap: 0.25rem; }
 /* 전적검색(모스트) 색: 승률은 60% 이상, KDA는 3 이상 */
 .ingame-kda b { color: inherit; }
 .ingame-kda[data-hot='true'] b { color: var(--rate-high); }
@@ -7173,39 +7564,66 @@ html[data-champ-select=""] .title-bar::after {
   display: grid;
   flex: none;
   place-items: center;
-  width: 1rem;
-  height: 1rem;
+  width: 1.15rem;
+  height: 1.1rem;
   color: var(--muted);
 }
-.ingame-main-lane .lane-icon { width: 1rem; height: 1rem; }
-.ingame-tags { display: flex; flex-wrap: wrap; gap: 0.25rem; min-width: 0; }
-.ingame-red .ingame-tags { justify-content: flex-end; }
+/* 속이 찬 그림이라 옆 전적 초상화(1.1rem)보다 살짝 작아야 비슷해 보인다 */
+.ingame-main-lane .lane-icon { width: 1.15rem; height: 1.15rem; }
+.counter-tooltip.ingame-lane-tooltip { display: flex; align-items: center; gap: 0.625rem; padding: 0.5rem 0.875rem 0.5rem 0.625rem; border-color: #ffffff3d; border-radius: 0.5rem; box-shadow: 0 0.5rem 1.5rem #000a; color: #e9ecf1; font-size: 0.875rem; line-height: 1.125rem; white-space: nowrap; }
+.ingame-lane-tooltip .lane-icon { flex: none; width: 1.5rem; height: 1.5rem; background: currentColor; }
+.ingame-lane-tooltip small { display: block; color: var(--muted); font-size: 0.6875rem; line-height: 0.875rem; }
+/* 태그는 전적 줄에서 아이콘 반대편 끝에 둔다. 넘치는 태그는 아랫줄로 잇고, 높이를 고정한 채 가운데 정렬해 카드는 늘리지 않는다 */
+/* 밑단은 아이콘 아래 승패 줄(-5px)에 맞춘다 */
+.ingame-tags { display: flex; flex-wrap: wrap; align-content: center; gap: 0.125rem 0.25rem; min-width: 0; height: 1rem; align-self: flex-end; margin: 0 auto -5px 0; translate: 0 -0.1875rem; }
+.ingame-red .ingame-tags { justify-content: flex-end; margin-right: 0; margin-left: auto; }
+/* 태그가 없으면 이름·티어 줄을 카드 위아래 가운데로 내린다 */
+.ingame-player:not(:has(.ingame-tags)) .ingame-identity { translate: 0 0.5rem; }
+/* 태그도 최근 전적도 없으면 초상화·스펠·룬·KDA·이름 묶음을 각각 카드 위아래 가운데에 둔다 */
+.ingame-player:not(:has(.ingame-tags, .ingame-result, .ingame-main-lane)) .ingame-identity { translate: 0 0.0625rem; }
+.ingame-player:not(:has(.ingame-tags, .ingame-result, .ingame-main-lane)) .ingame-portrait,
+.ingame-player:not(:has(.ingame-tags, .ingame-result, .ingame-main-lane)) > .ingame-loadout { translate: 0 0.21rem; }
+.ingame-player:not(:has(.ingame-tags, .ingame-result, .ingame-main-lane)) .ingame-stats { translate: 0 -0.227rem; }
 .ingame-tag {
   padding-inline: 0.25rem;
   border-radius: 0.3125rem;
-  font-size: 0.6875rem;
+  background: #252f43;
+  color: #d5dbe7;
+  font-size: 0.75rem;
   line-height: 1rem;
   white-space: nowrap;
   cursor: default;
 }
-.ingame-tag.is-win { background: rgb(31 224 138 / 0.2); color: #1fe08a; }
-.ingame-tag.is-loss { background: rgb(255 70 100 / 0.2); color: #ff4664; }
-.ingame-tag.is-good { background: rgb(0 176 255 / 0.2); color: #00b0ff; }
+.ingame-tag::before { content: ""; display: inline-block; width: 0.3125rem; height: 0.3125rem; margin-right: 0.25rem; border-radius: 50%; vertical-align: 0.125rem; background: var(--tag-dot); }
+.ingame-tag.is-win { --tag-dot: #3fdc9c; }
+.ingame-tag.is-loss { --tag-dot: #ff6b80; }
+.ingame-tag.is-good { --tag-dot: #4db8ff; }
+.counter-tooltip.ingame-tag-tooltip { width: max-content; max-width: min(17rem, calc(100% - 16px)); white-space: normal; word-break: keep-all; }
+.counter-tooltip.ingame-stat-tooltip { z-index: 6; display: grid; gap: 0; padding: 0; border-color: #ffffff3d; border-radius: 0.5rem; box-shadow: 0 0.5rem 1.5rem #000a; color: #e9ecf1; font-size: 0.875rem; line-height: 1.25rem; white-space: nowrap; overflow: hidden; }
+.ingame-stat-tooltip .counter-tooltip-heading { justify-content: center; gap: 0.625rem; padding: 0.75rem 1rem; font-size: 0.9375rem; font-weight: 400; }
+.ingame-stat-tooltip .counter-tooltip-heading > :first-child:not(strong) { width: 1.75rem; height: 1.75rem; border-radius: 0; scale: 1.2; clip-path: circle(41.6%); }
+.ingame-stat-cells { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 0.625rem 0; border-top: 1px solid #1d273a; background: #0000001f; }
+.ingame-stat-cells > span { display: grid; justify-items: center; gap: 0.125rem; min-width: 4rem; padding: 0 1rem; }
+.ingame-stat-cells > span + span { border-left: 1px solid #1d273a; }
+.ingame-stat-tooltip small { color: var(--muted); font-size: 0.75rem; line-height: 1rem; }
+.ingame-stat-tooltip b { font-size: 1.125rem; line-height: 1.5rem; font-weight: 400; }
+.ingame-stat-tooltip b[data-tier='3'] { color: var(--kda-3); }
+.ingame-stat-tooltip b[data-tier='4'] { color: var(--kda-4); }
+.ingame-stat-tooltip b[data-tier='5'] { color: var(--kda-5); }
+.ingame-stat-tooltip b[data-hot='true'] { color: var(--rate-high); }
 
 .ingame-history {
   grid-area: history;
   align-self: end;
   justify-content: flex-end;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 0.125rem 0.375rem;
+  min-width: 0;
 }
 .ingame-red .ingame-history { flex-direction: row-reverse; }
 
-/* 주 라인 아이콘은 전적 줄의 바깥쪽 끝(카드 높이를 늘리지 않음) */
-.ingame-history > .ingame-main-lane { margin-right: auto; }
-.ingame-red .ingame-history > .ingame-main-lane { margin-right: 0; margin-left: auto; }
+/* 주 라인 아이콘은 전적 줄의 바깥 끝, 초상화 아래에 둔다(카드 높이를 늘리지 않음) */
 .ingame-history-icons { display: flex; flex-direction: row-reverse; gap: 0.15rem; }
 .ingame-red .ingame-history-icons { flex-direction: row; }
 
@@ -7222,37 +7640,56 @@ html[data-champ-select=""] .title-bar::after {
 .ingame-spells, .ingame-runes { display: flex; flex-direction: column; gap: 0.25rem; }
 .ingame-loadout .match-asset { width: 1.375rem; height: 1.375rem; }
 .ingame-runes .match-asset { border-radius: 50%; }
-.ingame-runes .match-asset + .match-asset { padding: 0.1875rem; background: transparent; }
+/* 룬 그림은 안쪽 여백이 있어 조금 키운다 */
+.ingame-runes .match-asset img { transform: scale(1.15); }
+.ingame-runes .match-asset + .match-asset { padding: 0.125rem; background: transparent; }
+.ingame-runes .match-asset + .match-asset img { transform: none; }
 
 .ingame-champion { display: contents; }
-.ingame-record { display: flex; gap: 0.25rem; font-size: 0.75rem; line-height: 1; white-space: nowrap; grid-area: record; justify-self: center; align-self: end; }
-.ingame-record .is-win { color: #1fe08a; }
-.ingame-record .is-loss { color: #ff4664; }
+/* 룬·스펠과 초상화 밑단을 KDA·판수 글자 밑단에 맞춘다 */
+.ingame-player > .ingame-loadout,
+.ingame-player .ingame-portrait { align-self: end; }
+/* 초상화·룬스펠·KDA·판수는 2px 올린 자리에 고정. 닉네임·티어 줄만 따로 내린다 */
+.ingame-player > .ingame-player-info,
+.ingame-player > .ingame-loadout,
+.ingame-player .ingame-portrait { translate: 0 -0.125rem; }
+/* 초상화 위 여백과 전적 줄 아래 여백을 같게: 내용 전체를 4px 올린다(카드 높이 그대로) */
+.ingame-player > .ingame-player-info,
+.ingame-player > .ingame-loadout,
+.ingame-player > .ingame-history,
+.ingame-player .ingame-portrait { position: relative; top: -0.25rem; }
 
 .ingame-portrait {
   grid-area: portrait;
   display: block;
-  width: 3.5rem;
-  height: 3.5rem;
+  /* 룬·스펠 두 칸 높이(1.375 × 2 + 0.25)와 같다 */
+  width: 3rem;
+  height: 3rem;
   border: 1px solid #2a3549;
   border-radius: 50%;
   background: var(--team-surface);
+  padding: 0;
+  overflow: hidden;
+}
+.ingame-portrait img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
   /* 원본 아이콘 가장자리의 어두운 테두리를 잘라 원을 채운다 */
   object-view-box: inset(7%);
 }
 
-.ingame-skeleton-lines { justify-items: start; gap: 0.375rem; }
-.ingame-red .ingame-player-info.ingame-skeleton-lines { justify-items: end; }
-.ingame-blue .ingame-stats.ingame-skeleton-lines { justify-items: end; }
-.ingame-skeleton-portrait { grid-area: portrait; display: flex; }
+.ingame-skeleton-name { align-items: center; height: 1.125rem; }
+.ingame-red .ingame-skeleton-name { justify-content: flex-start; }
+.ingame-info :is(.ingame-lp, .ingame-stats) .skeleton { vertical-align: middle; }
+.ingame-info :is(.ingame-tier-badge, .ingame-result, .ingame-portrait) > .skeleton { display: block; }
+.ingame-info :is(.ingame-result, .ingame-main-lane) > .skeleton { border-radius: 0.125rem; }
+/* 승률 막대도 실제처럼 가운데에서 사선으로 맞물린다 */
+.ingame-duel-bar .ingame-skeleton-duel { flex: 1; }
+.ingame-duel-bar .ingame-skeleton-duel:first-child { margin-right: -2px; clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+.ingame-duel-bar .ingame-skeleton-duel:last-child { margin-left: -2px; clip-path: polygon(6px 0, 100% 0, 100% 100%, 0 100%); }
 .ingame-skeleton-score { justify-items: center; }
-/* 승률 색 박스는 팀 색을 유지한 채 .skeleton과 같은 일렁임 */
-.ingame-info .ingame-prediction.is-skeleton {
-  background-image: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.18) 50%, transparent 65%);
-  background-size: 250% 100%;
-  animation: skeleton-shimmer 1.4s ease-in-out infinite;
-}
-@media (prefers-reduced-motion: reduce) { .ingame-info .ingame-prediction.is-skeleton { animation: none; background-image: none; } }
 .ingame-graph .ingame-skeleton-graph { display: block; width: 100%; aspect-ratio: 118 / 64; }
 
 .ingame-info :is(b, strong, h2) { font-weight: 400; }
@@ -7262,19 +7699,79 @@ html[data-champ-select=""] .title-bar::after {
   border-radius: 0.25rem;
 }
 
-@media (max-width: 67.5rem) {
-  .ingame-player {
-    grid-template-areas: 'info champ loadout portrait' 'info champ loadout record' 'history history history history';
-  }
-  .ingame-player.ingame-red {
-    grid-template-areas: 'portrait loadout champ info' 'record loadout champ info' 'history history history history';
-  }
-}
-
 @media (max-width: 55rem) {
   .ingame-info { --ingame-columns: minmax(0, 1fr); }
   .ingame-grid > :is(.ingame-blue, .ingame-red, .ingame-matchup, .ingame-team-power) { grid-column: 1; }
   .ingame-matchup { width: min(100%, 18.5rem); justify-self: center; }
+  /* 한 줄로 쌓이면 블루가 위, 레드가 아래다 */
+  .app:has(> .ingame-info)::before {
+    height: 28.5rem;
+    background: linear-gradient(180deg, rgb(33 156 224 / 0.32), rgb(33 156 224 / 0) 50%, rgb(215 39 25 / 0.32) 85%, rgb(215 39 25 / 0));
+    mask-image: none;
+  }
+  .ingame-player:is(.ingame-blue, .ingame-red) { margin-inline: 0; padding-inline: 0.75rem; }
 }
 
 .home-champion-button[data-static] { cursor: default; }
+
+/* 오른쪽 위 검색 알약. 즐겨찾기·최근 검색은 눌렀을 때 뜨는 목록에 있다. 비침 없는 단색. */
+.home-finder { position: absolute; top: 14px; right: 14px; z-index: 2; width: min(420px, 100% - 84px); }
+.home-finder .home-search { width: 100%; height: 38px; border: 0; border-radius: 20px; background: #0f1522; box-shadow: inset 0 0 0 1px #ffffff1f, 0 10px 32px rgba(0, 0, 0, 0.3); }
+.home-finder .home-hint { padding: 6px 16px 0; }
+.home-finder .home-search .home-clear { width: 20px; height: 20px; margin-right: 4px; }
+.home-finder .home-search .home-clear { align-self: center; margin-top: 0; margin-bottom: 0; padding: 0; line-height: 0; }
+.home-finder .home-search .home-clear { transition: background-color var(--select-motion), color var(--select-motion); }
+.home-finder .home-search .home-clear:hover { background: #46536f; color: #fff; }
+.home-finder .home-search .home-clear:active { background: #35415a; }
+.home-finder .home-search .home-clear svg { display: block; width: 12px; height: 12px; }
+.home-finder .home-search .home-go { margin-right: 8px; }
+.home-finder .home-search .home-go svg { transform: translateY(-1px); }
+.home-finder .home-search .home-go { transition: background-color var(--select-motion), color var(--select-motion); }
+.home-finder .home-search .home-go:not(:disabled):hover { opacity: 1; background: #17283a; color: #8fdcff; }
+.home-finder .home-search .home-go:not(:disabled):active { background: #12202f; }
+.home-finder .home-search button:focus-visible { outline: none; }
+.home-finder:has(.summoner-suggest-panel) .home-quick { display: none; }
+.home-finder:has(.summoner-suggest-panel) .home-search { border-end-start-radius: 0; border-end-end-radius: 0; box-shadow: inset 1px 0 0 #ffffff1f, inset -1px 0 0 #ffffff1f, inset 0 1px 0 #ffffff1f, 0 10px 32px rgba(0, 0, 0, 0.3); }
+.home-finder .summoner-suggest-panel { inset: 100% 0 auto; margin: 0; border: 0; border-radius: 0 0 20px 20px; background: #0f1522; box-shadow: inset 1px 0 0 #ffffff1f, inset -1px 0 0 #ffffff1f, inset 0 -1px 0 #ffffff1f, 0 10px 32px rgba(0, 0, 0, 0.3); }
+@keyframes home-suggest-in { from { clip-path: inset(0 -40px 100% -40px); } to { clip-path: inset(0 -40px -40px -40px); } }
+@keyframes home-suggest-out { from { clip-path: inset(0 -40px -40px -40px); } to { clip-path: inset(0 -40px 100% -40px); } }
+@keyframes home-quick-in { from { opacity: 0; } to { opacity: 1; } }
+.home-finder .summoner-suggest-panel { animation: home-suggest-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both; transform-origin: top; }
+.home-finder .summoner-suggest-panel[data-leaving] { animation: home-suggest-out 150ms ease-in both; }
+.home-finder .home-quick { animation: home-quick-in 160ms ease-out both; }
+.home-quick { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 8px 0 0; }
+.home-quick-chip { display: flex; align-items: center; gap: 6px; min-width: 0; height: 30px; padding: 0 12px 0 5px; border: 0; border-radius: 15px; background: #0f1522; box-shadow: inset 0 0 0 1px #ffffff1f, 0 4px 14px rgba(0, 0, 0, 0.25); color: #cbd3e1; font: inherit; font-size: 12px; cursor: pointer; transition: background-color var(--select-motion); }
+.home-quick-chip:hover { background: #1a2233; color: #fff; }
+.home-quick-chip:focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
+.home-quick .match-profile-icon { flex: none; width: 20px; height: 20px; border-radius: 50%; overflow: hidden; }
+.home-quick .match-profile-icon img { width: 100%; height: 100%; object-fit: cover; }
+.home-quick-star { flex: none; color: #d5a038; }
+.home-quick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.summoner-suggest-panel .summoner-suggest-row .summoner-suggest-move:disabled { opacity: 0.25; cursor: default; }
+.team-builder-status { display: flex; flex: none; align-items: center; justify-content: center; min-block-size: 2.875rem; position: relative; inset-block-start: 0.6rem; }
+.team-builder-pill { display: inline-block; padding: 0 0.875rem; border-radius: 999px; background: #1c2840; color: #dbe4f5; font-size: 0.8125rem; line-height: 1.75rem; }
+
+.team-builder-pill { display: inline-flex; align-items: center; gap: 0.5rem; }
+.team-builder-pill::before { content: ''; flex: none; inline-size: 0.5rem; block-size: 0.5rem; border-radius: 50%; background: var(--pill-light); box-shadow: 0 0 0.375rem var(--pill-light); }
+.team-builder-pill[data-tone='wait'] { --pill-light: #f0b44c; }
+.team-builder-pill[data-tone='ok'] { --pill-light: #4cd08a; }
+.team-builder-pill[data-tone='error'] { --pill-light: #ef6a6a; }
+
+.team-builder-pill { animation: team-pill-in 160ms ease-out; }
+.team-builder-pill::before { transition: background-color 160ms ease-out, box-shadow 160ms ease-out; }
+.team-builder-pill[data-tone='wait']::before { animation: team-pill-pulse 1.2s ease-in-out infinite; }
+@keyframes team-pill-in { from { opacity: 0; transform: translateY(0.25rem); } to { opacity: 1; transform: none; } }
+@keyframes team-pill-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .team-builder-pill, .team-builder-pill[data-tone='wait']::before { animation: none; }
+}
+
+/* 패치 목록을 불러오기 전에는 글자만 숨기고 칸 크기는 유지한다. */
+.select-box[data-pending] select { color: transparent; }
+
+/* 티어표 사진은 받아진 뒤에 서서히 나타난다. */
+img.tier-fade { transition: opacity 240ms ease-out; }
+img.tier-fade:not([data-loaded]) { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { img.tier-fade { transition: none; } }
+.arena-panel tbody { transition: opacity 150ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .arena-panel tbody { transition: none; } }

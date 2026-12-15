@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AugmentTooltip } from './Arena';
+import { revealPortrait, showCachedPortrait } from './portrait';
 import type { GameData, TierApi } from './api/tierApi';
 
 const gameDataRequests = new WeakMap<TierApi, Promise<GameData>>();
@@ -147,7 +148,7 @@ export function BuildAsset({ asset, items, spells, stats, compact = false }: {
   const item = items && ((id && items[id]) || Object.values(items).find(entry => entry.name === asset.name));
   const anchorClassName = compact ? 'tooltip-icon-anchor' : 'build-asset';
   const content = <img src={asset.image_url} alt={asset.name} width={compact ? 28 : 36} height={compact ? 28 : 36}
-    loading="lazy" decoding="async" />;
+    className="tier-fade" ref={showCachedPortrait} onLoad={revealPortrait} loading="lazy" decoding="async" />;
 
   if (!item && spells) {
     const filename = spellFilename(asset.image_url);

@@ -19,7 +19,7 @@ export const aramIconUrl = aramIcon;
 export const PickReturnContext = createContext<{ go: () => void; current: boolean; active: boolean } | null>(null);
 
 export function Sidebar({ mode, aramDisabled, onModeChange, home = false, onHome, team = false, onTeam,
-  settings = false, onSettings, ingame = false, ownGameLoaded, onInGame }: {
+  settings = false, onSettings, appNotes = false, appNotesUnread = false, appNotesVersion = '', onAppNotes, ingame = false, ownGameLoaded, onInGame }: {
   mode: TierMode;
   aramDisabled: boolean;
   onModeChange: (mode: TierMode) => void;
@@ -29,6 +29,10 @@ export function Sidebar({ mode, aramDisabled, onModeChange, home = false, onHome
   onTeam: () => void;
   settings?: boolean;
   onSettings: () => void;
+  appNotes?: boolean;
+  appNotesUnread?: boolean;
+  appNotesVersion?: string;
+  onAppNotes?: () => void;
   ingame?: boolean;
   ownGameLoaded: boolean;
   onInGame: () => void;
@@ -46,7 +50,7 @@ export function Sidebar({ mode, aramDisabled, onModeChange, home = false, onHome
           key={id}
           type="button"
           aria-label={label}
-          aria-pressed={!live?.current && !home && !team && !settings && !ingame && mode === id}
+          aria-pressed={!live?.current && !home && !team && !settings && !appNotes && !ingame && mode === id}
           disabled={id === 'aram' && aramDisabled}
           onClick={() => onModeChange(id)}
         >
@@ -75,6 +79,14 @@ export function Sidebar({ mode, aramDisabled, onModeChange, home = false, onHome
             <circle cx="12" cy="12" r="2.25" className={live.active ? 'is-active' : undefined} />
           </svg>
           <span className="tier-sidebar-tip" aria-hidden="true">실시간 픽</span>
+        </button>
+      )}
+      {onAppNotes && <hr className="tier-sidebar-notes-rule" />}
+      {onAppNotes && (
+        <button type="button" className="tier-sidebar-notes" aria-label={appNotesUnread ? '패치노트 (새 소식 있음)' : '패치노트'} aria-pressed={appNotes} onClick={onAppNotes}>
+          <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" fill="none" stroke="currentColor"
+            strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect x="2.5" y="3.5" width="19" height="17" rx="3.5" /><path d="M7 10h10M7 14.5h10" />{appNotesUnread && <circle className="tier-sidebar-alert" cx="19.5" cy="4.5" r="3.25" />}</svg>
+          <span className="tier-sidebar-tip" data-pinned={appNotesUnread || undefined} aria-hidden="true">{appNotesUnread ? '새 패치 소식 왔어요' : `PoroL 패치노트${appNotesVersion && ` v${appNotesVersion}`}`}</span>
         </button>
       )}
       <button type="button" className="tier-sidebar-settings" aria-label="설정" aria-pressed={!team && settings} onClick={onSettings}>

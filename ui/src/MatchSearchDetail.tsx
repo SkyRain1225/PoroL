@@ -27,7 +27,7 @@ const columns = [
 const arenaHidden = new Set<string>(['rank', 'cs', 'wards']);
 // op.gg 포지션 값. 없거나 모르는 값(아레나·칼바람 등)은 받은 순서를 유지한다.
 const positionOrder: Record<string, number> = { TOP: 0, JUNGLE: 1, MID: 2, ADC: 3, BOTTOM: 3, SUPPORT: 4 };
-const positionRank = (player: OpggPlayer) => positionOrder[player.position ?? ''] ?? 5;
+export const positionRank = (player: OpggPlayer) => positionOrder[player.position ?? ''] ?? 5;
 const numberFormat = new Intl.NumberFormat('ko-KR');
 const stat = (value: number | null | undefined) => value == null ? '-' : numberFormat.format(value);
 const count = (value: number | null | undefined) => value == null ? '-' : `${stat(value)}개`;

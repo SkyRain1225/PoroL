@@ -79,6 +79,8 @@ function splitAugments(changes: PatchNoteChange[], aram: boolean) {
 
 type OpenChampion = (championId: number, name: string, button: HTMLButtonElement) => void;
 
+// PoroL 패치노트 내용을 바꿀 때 이 값을 올리면 빨간 점이 다시 뜬다.
+
 function HomePatchNotes({ onOpenChampion }: { onOpenChampion?: OpenChampion }) {
   const id = useId();
   const [tab, setTab] = useState(0);
@@ -468,34 +470,33 @@ export function Home({ onSearch, onOpenChampion }: {
     <section className="home-page" aria-label="홈">
       {splash && <div className="home-backdrop" style={{ backgroundImage: `url(${splash})` }} aria-hidden="true" />}
       <div className="home-hero">
-        <form className="home-search" onSubmit={(event) => { event.preventDefault(); if (riotId) onSearch?.(riotId.name, riotId.tag); }}>
-          <div className="home-region"><span>한국</span></div>
-          <input {...inputProps} spellCheck={false} autoComplete="off"
-            placeholder="플레이어 이름 + #태그라인" aria-label="플레이어 이름과 태그라인" />
-          {query && <button type="button" className="home-clear" aria-label="지우기" onClick={clear}>
-            <svg viewBox="0 0 24 24" width={14} height={14} fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-          </button>}
-          <button type="submit" className="home-go" disabled={!query.trim()} aria-label="검색">
-            <svg viewBox="0 0 24 24" width={18} height={18} fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" aria-hidden="true">
-              <circle cx="10.5" cy="10.5" r="6.5" /><path d="M16 16l5 5" />
-            </svg>
-          </button>
-          {suggest.props && <SummonerSuggest {...suggest.props} leaving={suggest.leaving} />}
-        </form>
-        {query && !valid
-          ? <p className="home-hint">이름과 태그를 #으로 나눠 입력해 주세요. 예: 포롤#KR1</p>
-          : <div className="home-recent" aria-label="즐겨찾기 및 최근 검색">
-            {summoners.map(({ key, name, tag, favorite, meta }) => (
-              <div className="home-recent-chip" key={key}>
-                <button type="button" className="home-recent-search" onClick={() => onSearch?.(name, tag)}>
-                  {meta && <MatchProfileIcon key={meta.iconId} id={meta.iconId} />}
-                  <span className="home-recent-name">{name}</span>
-                  <small>#{tag}</small>
-                  {favorite && <span className="home-recent-star" role="img" aria-label="즐겨찾기">★</span>}
-                </button>
-              </div>
+        <div className="home-finder">
+          <form className="home-search" onSubmit={(event) => { event.preventDefault(); if (riotId) onSearch?.(riotId.name, riotId.tag); }}>
+            <div className="home-region"><span>한국</span></div>
+            <input {...inputProps} spellCheck={false} autoComplete="off"
+              placeholder="플레이어 이름 + #태그라인" aria-label="플레이어 이름과 태그라인" />
+            {query && <button type="button" className="home-clear" aria-label="지우기" onClick={clear}>
+              <svg viewBox="0 0 24 24" width={14} height={14} fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>}
+            <button type="submit" className="home-go" disabled={!query.trim()} aria-label="검색">
+              <svg viewBox="0 0 24 24" width={18} height={18} fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" aria-hidden="true">
+                <circle cx="10.5" cy="10.5" r="6.5" /><path d="M16 16l5 5" />
+              </svg>
+            </button>
+            {suggest.props && <SummonerSuggest {...suggest.props} leaving={suggest.leaving} />}
+          </form>
+          {query && !valid && <p className="home-hint">이름과 태그를 #으로 나눠 입력해 주세요. 예: 포롤#KR1</p>}
+          {summoners.length > 0 && !(query && !valid) && <div className="home-quick" aria-label="즐겨찾기 및 최근 검색">
+            {summoners.map(({ key, value, name, tag, favorite, meta }) => (
+              <button type="button" className="home-quick-chip" key={key} onClick={() => onSearch?.(name, tag)}
+                aria-label={`${value}${favorite ? ' 즐겨찾기' : ''} 전적 검색`}>
+                {favorite && <span className="home-quick-star" aria-hidden="true">★</span>}
+                {meta && <MatchProfileIcon key={meta.iconId} id={meta.iconId} />}
+                <span className="home-quick-name">{name}</span>
+              </button>
             ))}
           </div>}
+        </div>
       </div>
       <HomePatchNotes onOpenChampion={onOpenChampion} />
     </section>

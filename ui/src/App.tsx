@@ -1,4 +1,6 @@
+import { ItemSetTidy } from './ItemSetTidy';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AppNotes, type NotesPlace } from './AppNotes';
 import type { CSSProperties, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
@@ -16,7 +18,7 @@ import { Mayhem } from './Mayhem';
 import { MayhemChampion } from './MayhemChampion';
 import { PickReturnContext, Sidebar, aramIconUrl } from './Sidebar';
 import type { TierMode } from './Sidebar';
-import { Skeleton, TierSkeleton } from './Skeleton';
+import { FORCE_SKELETON, Skeleton, TierSkeleton } from './Skeleton';
 import { Home } from './Home';
 import { HomeArt } from './HomeArt';
 import { MatchSearch } from './MatchSearch';
@@ -38,7 +40,7 @@ import diamondCrest from './assets/ranks/diamond.svg';
 import emeraldCrest from './assets/ranks/emerald.svg';
 import masterCrest from './assets/ranks/master.svg';
 import platinumCrest from './assets/ranks/platinum.svg';
-import { portraitUrl, recoverPortrait } from './portrait';
+import { portraitUrl, recoverPortrait, revealPortrait, showCachedPortrait } from './portrait';
 import { useChampionCounters, useCounterRequests, type CounterQuery } from './useChampionCounters';
 import { readTierSnapshot, tierStorageKey } from './useTierLists';
 import { loadTierData, peekTierData, tierCacheKey, useCachedTierQuery } from './api/tierCache';
@@ -46,6 +48,7 @@ import { tauriUpdater } from './update/updater';
 import { UpdateControl } from './update/UpdateControl';
 import type { Updater } from './update/updater';
 import waitingEmote from './assets/emote-waiting.png';
+import { useAppNotes } from './useAppNotes';
 
 type RiftLane = Exclude<Lane, 'aram'>;
 
@@ -249,13 +252,15 @@ const CounterCell = memo(function CounterCell({ matchups, champions, rowName, ca
               data-counter-rate={rate}
             >
               <img
-                className="champion-portrait"
+                className="champion-portrait tier-fade"
                 src={portraitUrl(championId)}
                 alt={`${name}${badge ? `, ${champion?.tier}티어` : ''}, ${label} ${rate}`}
                 width={36}
                 height={36}
                 loading="lazy"
                 decoding="async"
+                ref={showCachedPortrait}
+                onLoad={revealPortrait}
                 onError={recoverPortrait}
               />
               {badge && <img className="tier-badge" src={badge} alt="" width={14} height={16} aria-hidden="true" />}
@@ -283,13 +288,15 @@ const TierRow = memo(function TierRow({ tierStart, eager, showCounters, canOpenB
         <ChampionInfo className="champion-info" type={canOpenBuild ? 'button' : undefined} data-champion-id={entry.championId}>
           <span className="portrait-wrap">
             <img
-              className="champion-portrait"
+              className="champion-portrait tier-fade"
               src={portraitUrl(entry.championId)}
               alt=""
               width={40}
               height={40}
               loading={eager ? 'eager' : 'lazy'}
               decoding="async"
+              ref={showCachedPortrait}
+              onLoad={revealPortrait}
               onError={recoverPortrait}
             />
             {entry.isOp
@@ -468,9 +475,9 @@ function ModeFilters({ query, versions, change }: {
       <select aria-label="티어" value={query.tier} onChange={e => change({ ...query, tier: e.target.value })}>
         {opggTiers.map(([id,label]) => <option key={id} value={id} className="has-icon" style={optionIcon(opggCrestUrl(id))}>{label}</option>)}
       </select></span>}
-        <span className="select-box has-icon"><img className="select-icon" src={tagIcon} alt="" width={18} height={18} />
+        <span className="select-box has-icon" data-pending={!patches.length || undefined}><img className="select-icon" src={tagIcon} alt="" width={18} height={18} />
       <select aria-label="패치" disabled={!patches.length} value={query.patch ?? patches[0] ?? ''} onChange={e => change({ ...query, patch: e.target.value })}>
-        {!patches.length && <option value="">패치 미확인</option>}
+        {!patches.length && <option value="">00.00</option>}
         {patches.map(p => <option key={p} value={p} className="has-icon" style={optionIcon(tagIcon)}>{patchLabel(p)}</option>)}
       </select></span>
   </div>;
@@ -621,6 +628,25 @@ export function App({
   const effectiveQuery = useMemo(() => ({ ...modeQuery, patch }), [modeQuery, patch]);
   const modeFilters = <ModeFilters query={effectiveQuery} versions={modeVersions}
     change={next => setModeQueries(current => ({ ...current, [opggMode]: next }))} />;
+  // 아레나·칼바람·아수라장 표는 처음 열 때 기다리지 않도록 앱이 뜬 뒤 조용히 미리 받아 둔다(협곡의 라인 미리 받기와 같은 방식).
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const warm = (key: string, load: () => Promise<unknown>) => { void loadTierData(key, load).catch(() => {}); };
+      const arenaQuery: ModeQuery = { region: 'kr' };
+      const aramQuery: ModeQuery = { region: 'kr', tier: 'emerald_plus' };
+      for (const [m, query] of [['arena', arenaQuery], ['aram', aramQuery]] as const) {
+        const listKey = (patch?: string) => tierCacheKey(api, 'opgg', m, 'list', query.region, query.tier, patch);
+        void loadTierData(listKey(), () => api.modeList(m, query)).then(
+          // 화면은 불러온 패치 번호가 붙은 키로도 읽으므로 같은 결과를 그 키에도 넣어 둔다.
+          list => { void loadTierData(listKey(list.patch), () => Promise.resolve(list)); },
+          () => {},
+        );
+      }
+      warm(tierCacheKey(api, 'opgg', 'mayhem', 'champion', undefined), () => api.mayhemChampions());
+      warm(tierCacheKey(api, 'opgg', 'mayhem', 'augment', undefined), () => api.mayhemAugments());
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [api]);
   const [gameData, setGameData] = useState<GameData>();
   const [tier, setTier] = useState<TierId>(2);
   const [patches, setPatches] = useState<{ api: TierApi; versions: PatchVersion[] }>();
@@ -636,6 +662,8 @@ export function App({
     tier?: number;
     isOp?: boolean;
   } | null>(null);
+  // 빌드 안에서 다른 챔피언으로 건너간 경로. 뒤로 가기는 여기서 하나씩 되돌아간다.
+  const buildTrail = useRef<NonNullable<typeof buildSelection>[]>([]);
   // 상세에서 팀원으로 건너간 경로. 뒤로 가기는 여기서 하나씩 되돌아간다.
   const [{ selection: arenaSelection, trail: arenaTrail }, setArenaNavigation] = useState<{
     selection: ModeChampion | null;
@@ -643,33 +671,48 @@ export function App({
   }>({ selection: null, trail: [] });
   const [mayhemSelection, setMayhemSelection] = useState<MayhemChampionRow | null>(null);
   const [augmentList, setAugmentList] = useState(false);
-  const [sidebarPage, setSidebarPage] = useState<'tiers' | 'home' | 'settings' | 'homeArt' | 'team' | 'live' | 'matchSearch' | 'ingame'>('home');
+  const [sidebarPage, setSidebarPage] = useState<'tiers' | 'home' | 'settings' | 'homeArt' | 'team' | 'live' | 'matchSearch' | 'ingame' | 'appNotes'>('home');
   const ingameOpen = sidebarPage === 'ingame';
   const [gameTarget, setGameTarget] = useState<RiotId | null>(null);
   const ingameOpenRef = useRef(false);
   useLayoutEffect(() => { ingameOpenRef.current = ingameOpen; }, [ingameOpen]);
   const [searchedRiotId, setSearchedRiotId] = useState<RiotId>();
   // 전적 검색에서 닉네임을 눌러 건너간 경로. 뒤로 가기는 하나씩 되돌아간다.
-  const [searchTrail, setSearchTrail] = useState<RiotId[]>([]);
+  // game이 있으면 그 사람의 인게임 정보에서 건너온 것이라 그 화면으로 돌아간다.
+  const [searchTrail, setSearchTrail] = useState<{ id: RiotId; game?: RiotId }[]>([]);
   // 전적 검색에 들어온 화면. 경로가 비면 여기로 돌아간다.
   const [searchOrigin, setSearchOrigin] = useState<'home' | 'ingame'>('home');
   const searchBackRef = useRef<() => void>(() => {});
   searchBackRef.current = () => {
-    if (searchTrail.length === 0) { openPage(searchOrigin); return; }
-    setSearchedRiotId(searchTrail[searchTrail.length - 1]);
+    const last = searchTrail[searchTrail.length - 1];
+    if (!last) { openPage(searchOrigin); return; }
+    setSearchedRiotId(last.id);
     setSearchTrail(trail => trail.slice(0, -1));
+    if (last.game) openInGame(last.game);
   };
+  // 다른 사람의 인게임 정보에서 뒤로 가면 들어온 전적 검색으로 돌아간다.
+  const gameBackRef = useRef<() => void>(() => {});
+  gameBackRef.current = () => { setGameTarget(null); openPage('matchSearch'); };
+  const otherGameOpen = ingameOpen && gameTarget !== null;
+  // 패치노트의 이동 버튼으로 건너온 화면. 뒤로 가면 패치노트로 돌아간다.
+  const [fromNotes, setFromNotes] = useState(false);
+  const appNotesInfo = useAppNotes();
+  const homeArtBackRef = useRef<() => void>(() => {});
+  homeArtBackRef.current = () => { if (sidebarPage === 'homeArt') setSidebarPage('settings'); else openPage('home'); };
+  const notesBackRef = useRef<() => void>(() => {});
+  notesBackRef.current = () => openPage(sidebarPage === 'appNotes' ? 'home' : 'appNotes');
   useEffect(() => {
     // 위에 빌드가 열려 있으면 마우스 뒤로 가기는 빌드 화면이 처리한다.
-    if (sidebarPage !== 'matchSearch' || buildSelection !== null) return;
+    const back = sidebarPage === 'matchSearch' ? searchBackRef : otherGameOpen ? gameBackRef : sidebarPage === 'homeArt' ? homeArtBackRef : sidebarPage === 'tiers' || sidebarPage === 'settings' || sidebarPage === 'team' || sidebarPage === 'live' || sidebarPage === 'ingame' ? homeArtBackRef : sidebarPage === 'appNotes' || fromNotes ? notesBackRef : null;
+    if (!back || buildSelection !== null || arenaSelection !== null || mayhemSelection !== null) return;
     const onMouse = (event: MouseEvent) => {
       if (event.button !== 3) return;
       event.preventDefault();
-      searchBackRef.current();
+      back.current();
     };
     window.addEventListener('mouseup', onMouse);
     return () => window.removeEventListener('mouseup', onMouse);
-  }, [sidebarPage, buildSelection]);
+  }, [sidebarPage, otherGameOpen, fromNotes, buildSelection, arenaSelection, mayhemSelection]);
   const settingsOpen = sidebarPage === 'settings';
   const homeArtOpen = sidebarPage === 'homeArt';
   const teamOpen = sidebarPage === 'team';
@@ -890,6 +933,7 @@ export function App({
     setDetailLcuPick(null);
     returnPosition.current = undefined;
     setSidebarPage('tiers');
+    setFromNotes(false);
     setBuildSelection(null);
     setArenaNavigation({ selection: null, trail: [] });
     setMayhemSelection(null);
@@ -926,6 +970,7 @@ export function App({
     setArenaNavigation({ selection: null, trail: [] });
     setMayhemSelection(null);
     setSidebarPage('tiers');
+    setFromNotes(false);
     setMode('rift');
     setRiftLane(lane);
   }, []);
@@ -1039,6 +1084,7 @@ export function App({
     // Dimmed rows belong to the previous filter, so they must not open with the new one.
     if (stale) return;
     saveReturnPosition(button);
+    buildTrail.current = [];
     setBuildSelection({ championId, name, lane, tier, isOp });
   }, [lane, stale, saveReturnPosition]);
 
@@ -1052,7 +1098,11 @@ export function App({
     setArenaNavigation(() => ({ selection: null, trail: [] }));
   }, []);
 
-  const closeBuild = useCallback(() => setBuildSelection(null), []);
+  useEffect(() => { if (buildSelection === null) buildTrail.current = []; }, [buildSelection]);
+  const closeBuild = useCallback(() => {
+    const previous = buildTrail.current.pop();
+    setBuildSelection(previous ?? null);
+  }, []);
 
   // 홈 패치노트·전적의 챔피언 빌드를 연다. 라인을 모르면 협곡 라인 중 픽률이 가장 높은 라인.
   const homeBuildRequest = useRef(0);
@@ -1073,6 +1123,7 @@ export function App({
     saveReturnPosition(button);
     const notes = button.closest('.home-notes-body');
     homeNotesScroll.current = notes ? { element: notes, top: notes.scrollTop } : undefined;
+    buildTrail.current = [];
     setBuildSelection({ championId, name, lane: lane ?? main.id });
   }, [api, tier, version, riftLane, saveReturnPosition]);
 
@@ -1085,15 +1136,38 @@ export function App({
     openPage('team');
   }
 
-  function openPage(page: 'home' | 'team' | 'live' | 'matchSearch' | 'ingame') {
+  function openPage(page: 'tiers' | 'home' | 'settings' | 'homeArt' | 'team' | 'live' | 'matchSearch' | 'ingame' | 'appNotes') {
     ingameOpenRef.current = page === 'ingame';
     clearPendingPick();
     returnPosition.current = undefined;
     setBuildSelection(null);
     leaveArenaChampion();
     setMayhemSelection(null);
+    setFromNotes(false);
     setSidebarPage(page);
     mainRef.current?.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+  }
+
+  function openAppNotes() {
+    appNotesInfo.markSeen();
+    openPage('appNotes');
+  }
+
+  function openFromNotes(place: NotesPlace) {
+    goFromNotes(place);
+    setFromNotes(true);
+  }
+
+  function goFromNotes(place: NotesPlace) {
+    if (place === 'ingame') return openInGame(null);
+    if (place === 'rift' || place === 'aram') {
+      openPage('tiers');
+      setMode(place);
+      if (place === 'aram') setAramTab(place);
+      return;
+    }
+    // 검색창은 홈에 있다.
+    openPage(place === 'search' ? 'home' : place === 'overlay' ? 'settings' : place);
   }
 
   useLayoutEffect(() => {
@@ -1109,6 +1183,12 @@ export function App({
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     mainRef.current?.animate([{ opacity: 0, translate: '0 8px' }, { opacity: 1, translate: '0 0' }], { duration: 160, easing: 'cubic-bezier(.22,1,.36,1)' });
   }, [pageKey]);
+
+  // 전적에서 다른 소환사로 넘어가면 스크롤이 남지 않게 맨 위에서 시작한다.
+  const searchedKey = searchedRiotId ? `${searchedRiotId.name}#${searchedRiotId.tag}` : '';
+  useLayoutEffect(() => {
+    mainRef.current?.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+  }, [searchedKey]);
 
   const homeNotesScroll = useRef<{ element: Element; top: number }>();
   useLayoutEffect(() => {
@@ -1143,6 +1223,7 @@ export function App({
     if (target === 'rift') {
       const tierName = entries?.find(row => row.championId === championId)?.name;
       const name = gameData?.champions[championId]?.name ?? (tierName === `#${championId}` ? undefined : tierName);
+      buildTrail.current = [];
       setBuildSelection({ championId, name, lane: pendingPick.lane ?? riftLane, fromLcu: selectingPick });
     } else if (target === 'mayhem') {
       const row = mayhemList?.entries.find(row => row.championId === championId);
@@ -1257,6 +1338,7 @@ export function App({
     if (activeLcuPick.current) keepRunesOnReturn();
     returnPosition.current = undefined;
     setSidebarPage('tiers');
+    setFromNotes(false);
     setBuildSelection(null);
     setArenaNavigation({ selection: null, trail: [] });
     setMayhemSelection(null);
@@ -1283,7 +1365,7 @@ export function App({
     }}>
     <RefreshContext.Provider value={redetecting ? undefined : refresh}>
     <span className="build-sr-only" role="status">{champSelecting ? '챔피언 선택 중' : ''}</span>
-    {!detailOpen && <TitleBar onBack={sidebarPage === 'matchSearch' ? () => searchBackRef.current() : homeArtOpen ? () => setSidebarPage('settings') : ingameOpen && gameTarget ? () => { setGameTarget(null); openPage('matchSearch'); } : undefined} crumbs={sidebarPage === 'matchSearch' ? [searchOrigin === 'ingame' ? '인게임 정보' : '홈', '전적 검색'] : sidebarPage === 'home' ? ['홈'] : settingsOpen ? ['설정'] : homeArtOpen ? ['설정', '홈 화면 일러스트'] : teamOpen ? ['팀 나누기'] : ingameOpen ? (gameTarget ? ['전적 검색', '인게임 정보'] : ['인게임 정보']) : sidebarPage === 'live' ? ['실시간 픽'] : listCrumbs} />}
+    {!detailOpen && <TitleBar onBack={sidebarPage === 'appNotes' ? () => notesBackRef.current() : sidebarPage === 'matchSearch' ? () => searchBackRef.current() : homeArtOpen ? () => setSidebarPage('settings') : otherGameOpen ? () => gameBackRef.current() : fromNotes ? () => notesBackRef.current() : sidebarPage === 'tiers' || sidebarPage === 'settings' || sidebarPage === 'team' || sidebarPage === 'live' || sidebarPage === 'ingame' ? () => openPage('home') : undefined} crumbs={sidebarPage === 'matchSearch' ? [searchOrigin === 'ingame' ? '인게임 정보' : '홈', '전적 검색'] : sidebarPage === 'home' ? ['홈'] : sidebarPage === 'appNotes' ? ['홈', 'PoroL 패치노트'] : settingsOpen ? ['설정'] : homeArtOpen ? ['설정', '홈 화면 일러스트'] : teamOpen ? ['팀 나누기'] : ingameOpen ? (gameTarget ? ['전적 검색', '인게임 정보'] : ['인게임 정보']) : sidebarPage === 'live' ? ['실시간 픽'] : listCrumbs} />}
     {shownBench && (
       <BenchStrip bench={shownBench} aramChampions={shownBench.mode === 'aram' ? benchAramList?.entries : undefined}
         mayhemChampions={mayhemList?.entries} gameData={gameData} swapping={benchSwapping}
@@ -1294,8 +1376,9 @@ export function App({
         <Sidebar ownGameLoaded={ownGameLoaded} mode={mode} aramDisabled={false} home={sidebarPage === 'home' || (sidebarPage === 'matchSearch' && searchOrigin === 'home')} onHome={() => openPage('home')}
           team={teamOpen} onTeam={openTeam}
           ingame={ingameOpen || (sidebarPage === 'matchSearch' && searchOrigin === 'ingame')} onInGame={() => openInGame(null)}
-          settings={settingsOpen || homeArtOpen} onSettings={() => { clearPendingPick(); setSidebarPage('settings'); }}
-          onModeChange={next => { clearPendingPick(); setSidebarPage('tiers'); setMode(next); }} />
+          appNotes={sidebarPage === 'appNotes'} appNotesUnread={appNotesInfo.unread} appNotesVersion={appNotesInfo.version} onAppNotes={openAppNotes}
+          settings={settingsOpen || homeArtOpen} onSettings={() => { clearPendingPick(); setFromNotes(false); setSidebarPage('settings'); }}
+          onModeChange={next => { clearPendingPick(); setFromNotes(false); setSidebarPage('tiers'); setMode(next); }} />
       )}
       <main
         ref={mainRef}
@@ -1391,6 +1474,7 @@ export function App({
                   <span className="settings-switch-thumb" aria-hidden="true" />
                 </button>
               </div>
+              <ItemSetTidy />
               <button type="button" className="settings-row settings-link" onClick={() => setSidebarPage('homeArt')}>
                 <span className="settings-text">
                   <span className="settings-label">홈 화면 일러스트</span>
@@ -1439,6 +1523,7 @@ export function App({
         </section>}
         <TeamBuilder api={api} active={teamOpen && !detailOpen} />
         {homeArtOpen && <HomeArt champions={gameData?.champions} />}
+        {sidebarPage === 'appNotes' && <AppNotes onGo={openFromNotes} />}
         {sidebarPage === 'home' && <Home onOpenChampion={openHomeBuild} onSearch={(name, tag) => {
           setSearchOrigin('home');
           setSearchTrail([]);
@@ -1449,16 +1534,16 @@ export function App({
           onInGame={openInGame} onOpenChampion={openHomeBuild}
           api={api} gameData={gameData} onBack={() => searchBackRef.current()} onHome={() => openPage('home')}
           onSearch={(name, tag) => {
-            if (searchedRiotId && (searchedRiotId.name !== name || searchedRiotId.tag !== tag)) setSearchTrail(trail => [...trail, searchedRiotId]);
+            if (searchedRiotId && (searchedRiotId.name !== name || searchedRiotId.tag !== tag)) setSearchTrail(trail => [...trail, { id: searchedRiotId }]);
             setSearchedRiotId({ name, tag });
           }} />}
         {ingameOpen && <InGameInfo state={shownGame.state} onRetry={shownGame.retry} redetecting={redetecting} onRedetect={() => {
           setRedetecting(true);
           if (gameTarget) profileGame.retry();
           else redetect();
-        }} gameData={gameData} onSearch={(name, tag) => {
+        }} gameData={gameData} onOpenChampion={openHomeBuild} onSearch={(name, tag) => {
           if (gameTarget && searchedRiotId) {
-            setSearchTrail(trail => [...trail, searchedRiotId]);
+            setSearchTrail(trail => [...trail, { id: searchedRiotId, game: gameTarget }]);
           } else {
             setSearchOrigin('ingame');
             setSearchTrail([]);
@@ -1518,10 +1603,13 @@ export function App({
           aria-label={`${laneLabel} 티어표 결과`}
           tabIndex={hasRows ? 0 : undefined}
         >
-          {loading && !hasRows && <TierSkeleton columns={[
+          {(FORCE_SKELETON || (loading && !hasRows)) && <TierSkeleton columns={[
             ...tierTableColumns.flatMap(({ column, className }) =>
               column === 'rank' ? [className, 'wide-column rank-change-column'] : [className]),
             ...(lane === 'aram' ? [] : ['counter-column']),
+          ]} labels={[
+            ...tierTableColumns.flatMap(({ column, label }) => column === 'rank' ? [label, undefined] : [label]),
+            ...(lane === 'aram' ? [] : ['카운터 챔피언']),
           ]} />}
           {failed && (
             <div className="status">
@@ -1529,7 +1617,7 @@ export function App({
               <button className="retry-button" type="button" onClick={retry}>다시 시도</button>
             </div>
           )}
-          {entries && (!loading || hasRows) && (
+          {!FORCE_SKELETON && entries && (!loading || hasRows) && (
             entries.length > 0
               ? <TierTable
                   key={`${lane}:${counterQuery?.tier}:${counterQuery?.version}`}
@@ -1557,7 +1645,7 @@ export function App({
             onClick={() => mainRef.current && scrollToTopQuickly(mainRef.current)}
           >
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 19V5M5 12l7-7 7 7" />
+              <path d="m6 15 6-6 6 6" />
             </svg>
           </button>
         )}
@@ -1565,19 +1653,22 @@ export function App({
     </div>
     {detailOpen && <div className="detail-layout">
     <Sidebar ownGameLoaded={ownGameLoaded} mode={mode} aramDisabled={false} onHome={() => openPage('home')} onTeam={openTeam}
+      appNotesUnread={appNotesInfo.unread} appNotesVersion={appNotesInfo.version} onAppNotes={openAppNotes}
       onInGame={() => openInGame(null)} onSettings={() => {
       setBuildSelection(null);
       leaveArenaChampion();
       setMayhemSelection(null);
+      setFromNotes(false);
       setSidebarPage('settings');
     }} onModeChange={(next) => {
       setBuildSelection(null);
       leaveArenaChampion();
       setMayhemSelection(null);
+      setFromNotes(false);
       setSidebarPage('tiers');
       setMode(next);
     }} />
-    {arenaSelection && <ArenaChampion mode={opggMode} query={effectiveQuery} filters={opggMode === 'arena' || opggMode === 'aram' ? null : modeFilters} api={api} selection={arenaSelection} gameData={gameData} onBack={closeArenaChampion} onHome={leaveArenaChampion} onOpenChampion={openArenaTeammate} champions={modeList.data?.entries}
+    {arenaSelection && <ArenaChampion key={`${opggMode}:${arenaSelection.id}`} mode={opggMode} query={effectiveQuery} filters={opggMode === 'arena' || opggMode === 'aram' ? null : modeFilters} api={api} selection={arenaSelection} gameData={gameData} onBack={closeArenaChampion} onHome={leaveArenaChampion} onOpenChampion={openArenaTeammate} champions={modeList.data?.entries}
       onSkillOrder={arenaTrail.length === 0 && detailLcuPick?.mode === opggMode && detailLcuPick.championId === arenaSelection.id ? submitSkillOrder : undefined}
       spellApply={arenaTrail.length === 0 && detailLcuPick?.mode === 'aram' && detailLcuPick.championId === arenaSelection.id ? spellApply : undefined}
       runeApply={autoRune && canAutoApply && arenaTrail.length === 0 && detailLcuPick?.mode === 'aram' && detailLcuPick.championId === arenaSelection.id && !detailLcuPick.replay}
@@ -1596,7 +1687,11 @@ export function App({
             item: detailLcuPick?.mode === 'rift' ? itemApply : undefined,
             spell: detailLcuPick?.mode === 'rift' ? spellApply : undefined,
           } : undefined}
-        lanes={lanes} tier={tier} version={version} onBack={closeBuild} />
+        lanes={lanes} tier={tier} version={version} onBack={closeBuild}
+        onOpenChampion={(championId, name, lane) => {
+          if (buildSelection) buildTrail.current.push({ ...buildSelection, fromLcu: false });
+          setBuildSelection({ championId, name, lane });
+        }} />
     )}
     </div>}
     </RefreshContext.Provider>

@@ -471,6 +471,107 @@ async fn champion_patch_history(
 }
 
 #[tauri::command]
+fn open_item_set_folder(install: State<'_, LolInstall>) -> Result<(), &'static str> {
+    let folder = install
+        .folder()
+        .join("Config")
+        .join("Global")
+        .join("Recommended");
+    if !folder.is_dir() {
+        return Err("folder-missing");
+    }
+    #[cfg(target_os = "windows")]
+    let folder = std::path::PathBuf::from(folder.to_string_lossy().replace('/', "\\"));
+    #[cfg(target_os = "windows")]
+    let mut command = std::process::Command::new("explorer.exe");
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("open");
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let mut command = std::process::Command::new("xdg-open");
+    command
+        .arg(&folder)
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| "open-failed")
+}
+
+#[derive(Serialize)]
+struct ForeignItemSets {
+    foreign: usize,
+    backup: usize,
+}
+
+fn json_files(dir: &std::path::Path, foreign_only: bool) -> Vec<std::path::PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+        })
+        .filter(|path| {
+            !foreign_only
+                || !path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.to_ascii_lowercase().starts_with("!porol-"))
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn foreign_item_sets(install: State<'_, LolInstall>) -> Result<ForeignItemSets, &'static str> {
+    let folder = install.folder().join("Config").join("Global").join("Recommended");
+    if !folder.is_dir() {
+        return Err("folder-missing");
+    }
+    Ok(ForeignItemSets {
+        foreign: json_files(&folder, true).len(),
+        backup: json_files(&folder.join("_porol-backup"), false).len(),
+    })
+}
+
+/// 다른 프로그램의 아이템 파일을 백업 폴더로 옮기거나(restore=false) 되돌린다. 삭제는 하지 않는다.
+#[tauri::command]
+fn move_foreign_item_sets(
+    install: State<'_, LolInstall>,
+    restore: bool,
+) -> Result<usize, &'static str> {
+    let folder = install.folder().join("Config").join("Global").join("Recommended");
+    if !folder.is_dir() {
+        return Err("folder-missing");
+    }
+    let backup = folder.join("_porol-backup");
+    let (from, to, files) = if restore {
+        (backup.clone(), folder.clone(), json_files(&backup, false))
+    } else {
+        (folder.clone(), backup.clone(), json_files(&folder, true))
+    };
+    let _ = from;
+    if files.is_empty() {
+        return Ok(0);
+    }
+    std::fs::create_dir_all(&to).map_err(|_| "move-failed")?;
+    let mut moved = 0;
+    for file in files {
+        let Some(name) = file.file_name() else { continue };
+        let target = to.join(name);
+        // 되돌릴 때 같은 이름이 이미 있으면 덮어쓰지 않는다.
+        if restore && target.exists() {
+            continue;
+        }
+        if std::fs::rename(&file, &target).is_ok() {
+            moved += 1;
+        }
+    }
+    Ok(moved)
+}
+
+#[tauri::command]
 async fn latest_patch_notes() -> Result<PatchNotes, String> {
     patch_notes::fetch().await.map_err(|error| error.to_string())
 }
@@ -862,6 +963,9 @@ pub fn run() -> tauri::Result<()> {
             champion_patch_history,
             latest_patch_notes,
             open_official_patch_notes,
+            open_item_set_folder,
+            foreign_item_sets,
+            move_foreign_item_sets,
             rift_build,
             rift_synergy,
             saved_rift_build,

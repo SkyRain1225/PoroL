@@ -10,12 +10,25 @@ export function Skeleton({ shape = 'bar', width, height, className }: {
     style={{ width, height }} aria-hidden="true" />;
 }
 
-export function TierSkeleton({ columns, augment = false }: { columns: readonly string[]; augment?: boolean }) {
+// labels: columns와 같은 순서의 머리글 글자. 있으면 막대 대신 실제 글자를 보여 표 크기를 그대로 유지한다.
+// 임시: 스켈레톤 모양을 확인하려고 항상 띄운다. 확인이 끝나면 false로 돌린다.
+export const FORCE_SKELETON = false;
+
+export function TierSkeleton({ columns, labels, augment = false }: {
+  columns: readonly string[]; labels?: readonly (string | undefined)[]; augment?: boolean;
+}) {
   return <table className={`tier-results-table skeleton-table${augment ? ' augment-tier-table' : ''}`} aria-hidden="true">
     <thead><tr>
-      {columns.map((column, index) => <th key={index} className={column}>
-        <Skeleton width={column.startsWith('wide-column rank ') || column === 'wide-column rank' ? '0.75rem' : '3rem'} />
-      </th>)}
+      {columns.map((column, index) => {
+        // 실제 표는 순위 머리글 하나가 순위·변동 두 칸을 차지한다. 같은 구조로 열 너비를 맞춘다.
+        if (column === 'wide-column rank-change-column') return null;
+        const wideRank = column === 'wide-column rank' && columns[index + 1] === 'wide-column rank-change-column';
+        const label = labels?.[index];
+        return <th key={index} className={column} colSpan={wideRank ? 2 : undefined}>
+          {label ? <span className="tier-sort-button">{label}</span>
+            : <Skeleton width={column.startsWith('wide-column rank') ? '0.75rem' : '3rem'} />}
+        </th>;
+      })}
     </tr></thead>
     <tbody>
       {Array.from({ length: 12 }, (_, row) => <tr key={row}>
@@ -35,7 +48,8 @@ export function TierSkeleton({ columns, augment = false }: { columns: readonly s
                   <Skeleton key={slot} shape="circle" className="counter-placeholder" />
                 ))}
               </div>
-            ) : <Skeleton width={column === 'rate' ? '2.5rem' : '1.25rem'} />}
+            ) : column === 'wide-column rank-change-column' ? null
+              : <Skeleton width={column === 'rate' ? '2.5rem' : '1.25rem'} />}
           </td>;
         })}
       </tr>)}
@@ -59,12 +73,12 @@ export function DetailBuildSkeleton({ arena = false }: { arena?: boolean }) {
 }
 
 // 전적검색: 실제 배치(.match-profile·.match-most-played·.match-row-overview)의 클래스를 그대로 써서 자리를 맞춘다.
-export function MatchProfileSkeleton() {
+export function MatchProfileSkeleton({ name, tag }: { name?: string; tag?: string } = {}) {
   return <header className="match-profile" aria-hidden="true">
     <div className="match-identity">
       <Skeleton shape="block" width="5rem" height="5rem" />
       <div className="match-skeleton-lines">
-        <Skeleton width="10rem" height="1.25rem" />
+        {name ? <h1>{name}{tag && <small> #{tag}</small>}</h1> : <Skeleton width="10rem" height="1.25rem" />}
         <Skeleton shape="block" width="12rem" height="2rem" />
         <Skeleton width="7rem" />
       </div>

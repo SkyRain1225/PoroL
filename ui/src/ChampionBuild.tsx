@@ -516,9 +516,9 @@ function toChampionTiers(rows: TierEntry[]): ChampionTiers {
   return new Map(rows.map(({ championId, tier, isOp }) => [championId, isOp ? 0 : tier]));
 }
 
-function MatchupGrid({ kind, rows, data, championTiers, controls, loading }: {
+function MatchupGrid({ kind, rows, data, championTiers, controls, loading, onOpen }: {
   kind: MatchupKind; rows: MatchupRow[]; data?: GameData; championTiers?: ChampionTiers;
-  controls?: ReactNode; loading?: boolean;
+  controls?: ReactNode; loading?: boolean; onOpen?: (championId: number, name: string) => void;
 }) {
   const titleId = useId();
   const isSynergy = kind === 'synergy';
@@ -551,7 +551,7 @@ function MatchupGrid({ kind, rows, data, championTiers, controls, loading }: {
               </span>}
             </span>;
             return <li key={championId}>
-              <AugmentTooltip anchorClassName="rift-matchup-anchor" text={tip}>
+              <AugmentTooltip anchorClassName="rift-matchup-anchor" text={tip} tabIndex={-1} onClick={onOpen && (() => onOpen(championId, name))}>
                 <span className="portrait-wrap counter-portrait">
                   <img className="champion-portrait" src={portraitUrl(championId)} alt={name} width={46} height={46} loading="lazy"
                     onError={recoverPortrait} />
@@ -569,8 +569,8 @@ function MatchupGrid({ kind, rows, data, championTiers, controls, loading }: {
   );
 }
 
-function SynergyGrid({ lane, groups, data, loadTiers }: {
-  lane: Lane; groups?: RiftSynergyGroup[]; data?: GameData;
+function SynergyGrid({ lane, groups, data, loadTiers, onOpen }: {
+  lane: Lane; groups?: RiftSynergyGroup[]; data?: GameData; onOpen?: (championId: number, name: string, lane: Lane) => void;
   loadTiers: (lane: SynergyLane) => Promise<ChampionTiers | undefined>;
 }) {
   const [selectedLane, setSelectedLane] = useState<SynergyLane>();
@@ -589,6 +589,7 @@ function SynergyGrid({ lane, groups, data, loadTiers }: {
   }, [activeGroup, loadTiers]);
 
   return <MatchupGrid kind="synergy" rows={activeGroup?.rows ?? []} data={data} loading={groups === undefined}
+    onOpen={onOpen && activeLane ? (id, name) => onOpen(id, name, activeLane) : undefined}
     championTiers={activeLane ? tiersByLane[activeLane] : undefined}
     controls={tabs && <div className="build-tabs build-synergy-tabs" role="group" aria-label="듀오 라인 선택">
       {tabs.map(({ lane, label }) => <button key={lane} type="button" aria-pressed={lane === activeLane} disabled={!groups}
@@ -608,6 +609,8 @@ type BuildProps = {
   tier: TierId;
   version: number | null;
   onBack: () => void;
+  /** 상대·시너지 챔피언 초상화를 눌렀을 때 그 챔피언의 빌드를 연다. */
+  onOpenChampion?: (championId: number, name: string, lane: Lane) => void;
 };
 
 export function ChampionBuild(props: BuildProps) {
@@ -615,7 +618,7 @@ export function ChampionBuild(props: BuildProps) {
   return <ChampionBuildScreen key={`${championId}:${lane}`} {...props} />;
 }
 
-function ChampionBuildScreen({ api, selection, lanes, tier, version, onBack, lcuApply, onSkillOrder }: BuildProps) {
+function ChampionBuildScreen({ api, selection, lanes, tier, version, onBack, lcuApply, onSkillOrder, onOpenChampion }: BuildProps) {
   const { championId, name } = selection;
   const [query, setQuery] = useState({ lane: selection.lane });
   const [result, setResult] = useState<{
@@ -873,9 +876,11 @@ function ChampionBuildScreen({ api, selection, lanes, tier, version, onBack, lcu
       )}
       {data && (
         <div className="build-matchups rift-matchups-box" key={query.lane}>
-          <MatchupGrid kind="weak" rows={data.weak} data={assetsData} championTiers={opponentTiers} />
-          <MatchupGrid kind="strong" rows={data.strong} data={assetsData} championTiers={opponentTiers} />
-          <SynergyGrid key={requestKey} lane={query.lane} data={assetsData} loadTiers={loadSynergyTiers}
+          <MatchupGrid kind="weak" rows={data.weak} data={assetsData} championTiers={opponentTiers}
+            onOpen={onOpenChampion && ((id, name) => onOpenChampion(id, name, query.lane))} />
+          <MatchupGrid kind="strong" rows={data.strong} data={assetsData} championTiers={opponentTiers}
+            onOpen={onOpenChampion && ((id, name) => onOpenChampion(id, name, query.lane))} />
+          <SynergyGrid key={requestKey} lane={query.lane} data={assetsData} onOpen={onOpenChampion} loadTiers={loadSynergyTiers}
             groups={synergy?.request === synergyRequest ? synergy.groups : undefined} />
         </div>
       )}

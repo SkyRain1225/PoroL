@@ -326,13 +326,12 @@ function SearchResults({ riotId, api, gameData, onSearch, onOpenChampion, onInGa
     <button type="button" onClick={onHome}>메인으로 돌아가기</button>
   </section>;
   return <section className="match-search-page" aria-label="전적 검색" data-catalog-loading={!catalog.result || undefined}>
-    {!summoner && <div className="match-search-toolbar"><strong>{riotId.name}#{riotId.tag}</strong></div>}
     {summoner ? <>
       <Profile onInGame={onInGame} summoner={summoner} data={data} refreshing={refreshing} graphKey={gamesKey}
         onRefresh={() => { setRefreshing(true); setRefreshes(previous => previous + 1); }} />
     </> : !result ? <>
       <p className="build-sr-only" role="status">소환사 프로필을 불러오는 중입니다.</p>
-      <MatchProfileSkeleton />
+      <MatchProfileSkeleton name={riotId.name} tag={riotId.tag} />
     </> : <MatchRequestStatus result={result} loading="" retry={retry} />}
     {catalog.result?.failed && <div className="match-status" role="status">
       <p>게임 아이콘과 이름을 불러오지 못했습니다.</p>
