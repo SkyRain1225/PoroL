@@ -203,7 +203,6 @@ impl ChampSelect {
     pub(super) fn bench(self, mode: GameKind) -> Option<ChampSelectBench> {
         if self.bench_enabled && matches!(mode, GameKind::Aram | GameKind::Mayhem) {
             let swappable = self.team_picked();
-            self.log_wait(swappable);
             let wait = self.timer.as_ref().filter(|_| !swappable).and_then(Timer::wait);
             Some(ChampSelectBench {
                 mode,
@@ -213,29 +212,6 @@ impl ChampSelect {
             })
         } else {
             None
-        }
-    }
-
-    /// 임시 확인용: 카드 선택 구간의 실제 값을 개발 로그에 남긴다. 한 판 확인한 뒤 지운다.
-    fn log_wait(&self, swappable: bool) {
-        static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-        let Some(timer) = &self.timer else { return };
-        let team: Vec<u32> = self.my_team.iter().map(|player| player.champion_id).collect();
-        let picks: Vec<(i32, bool)> = self
-            .actions
-            .iter()
-            .flatten()
-            .filter(|action| action.kind == "pick")
-            .map(|action| (action.actor_cell_id, action.completed))
-            .collect();
-        let state = format!(
-            "phase={} total={} team={team:?} picks={picks:?} swappable={swappable}",
-            timer.phase, timer.total_time_in_phase
-        );
-        let Ok(mut last) = LAST.lock() else { return };
-        if *last != state {
-            eprintln!("[bench-wait] {state} left={}", timer.adjusted_time_left_in_phase);
-            *last = state;
         }
     }
 

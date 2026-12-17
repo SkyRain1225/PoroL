@@ -46,6 +46,28 @@ type Release = { version: string; headline: string; date?: string; intro: string
 
 const releases: Release[] = [
   {
+    version: '0.1.6',
+    headline: '버그 수정 패치',
+    date: '2026-12-17',
+    intro: '0.1.6 패치에 오신 것을 환영합니다! 이번에는 사용 중 불편했던 부분을 바로잡았습니다.',
+    sections: [
+      {
+        title: '버그 수정', tag: 'fixed', preview: 'fix',
+        text: '아래 문제를 고쳤습니다.',
+        items: [
+          '빌드 탭의 상대 챔피언 비교에서 표본이 적은 상대가 잘못 표시되던 문제를 고쳤습니다.',
+          '증강 선택 화면에서 일러스트가 밝은 카드가 있으면 등급 표시가 나오지 않던 문제를 고쳤습니다.',
+          '능력치 모루 선택 화면에서는 증강 표시가 나타나지 않도록 했습니다.',
+          '증강 설명이 선택 버튼을 가려도 등급 표시가 사라지지 않게 했습니다.',
+        ],
+      },
+      {
+        title: '인게임 정보 다듬기', go: 'ingame', tag: 'improved', preview: 'ingame',
+        text: '점수 안내 말풍선을 작게 줄이고 기준을 한 줄로 정리했습니다. 챔피언 초상화에 마우스를 올리면 맞라인 상대와의 승률도 볼 수 있습니다.',
+      },
+    ],
+  },
+  {
     version: '0.1.5',
     headline: '더 보기 편해진 인게임 정보와 전적 검색',
     date: '2026-12-15',
@@ -346,7 +368,7 @@ function NotesPreview({ preview }: { preview: Preview }) {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={previewIcons.bell} /></svg>
           <span>1</span>
         </div>
-        <div className="app-notes-preview-notification"><PreviewPortrait id={78} />PoroL 패치노트 v0.1.5</div>
+        <div className="app-notes-preview-notification"><PreviewPortrait id={78} />PoroL 패치노트 v0.1.6</div>
       </>;
       break;
     case 'home':

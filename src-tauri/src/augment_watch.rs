@@ -129,6 +129,8 @@ mod worker {
                 // read just that button and never the cards.
                 let mut skip = false;
                 let mut button_on = false;
+                // Reuse the capture taken while checking for open cards.
+                let mut captured = None;
                 if let Some(game) = window {
                     match game.card_button(&mut layouts) {
                         Some(true) => {
@@ -140,8 +142,16 @@ mod worker {
                             if reader.is_idle() {
                                 skip = true;
                             } else if button_misses >= 3 {
-                                reader.clear();
-                                skip = true;
+                                // A hover description can cover the button while
+                                // the cards stay up, so give up only when the
+                                // cards are gone too.
+                                let read = window.and_then(|game| game.samples(&mut layouts));
+                                let still_open = read.as_ref().is_some_and(|cards| !cards.is_empty());
+                                captured = Some(read);
+                                if !still_open {
+                                    reader.clear();
+                                    skip = true;
+                                }
                             }
                         }
                         None => {}
@@ -149,6 +159,8 @@ mod worker {
                 }
                 let cards = if skip {
                     window.map(|_| Vec::new())
+                } else if let Some(read) = captured {
+                    read
                 } else {
                     window.and_then(|game| game.samples(&mut layouts))
                 };

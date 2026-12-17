@@ -35,6 +35,39 @@ fn title_covered(strip: &RgbImage) -> bool {
     })
 }
 
+// Stat-anvil cards carry a grey "stat anvil" chip below the name, and augment
+// cards carry a shorter grey category chip at the same place. They differ in
+// width: the anvil chip is about 21.9 % of the card, an augment chip 13-14 %.
+fn anvil_band(rect: Rect) -> Rect {
+    Rect {
+        x: rect.x + rect.w / 5,
+        y: rect.y + (f64::from(rect.h) * 0.49).round() as u32,
+        w: rect.w * 3 / 5,
+        h: (f64::from(rect.h) * 0.07).round().max(1.) as u32,
+    }
+}
+
+fn is_anvil_chip(band: &RgbImage, card_w: u32) -> bool {
+    let rows = band.height();
+    let columns = (0..band.width()).filter(|&x| {
+        let grey = (0..rows)
+            .filter(|&y| {
+                let Rgb([r, g, b]) = *band.get_pixel(x, y);
+                r.abs_diff(160) <= 8 && g.abs_diff(155) <= 8 && b.abs_diff(140) <= 8
+            })
+            .count() as u32;
+        grey * 100 >= rows * 25
+    });
+    let (mut first, mut last, mut any) = (u32::MAX, 0, false);
+    for x in columns {
+        first = first.min(x);
+        last = x;
+        any = true;
+    }
+    let width = f64::from(last.saturating_sub(first) + 1) / f64::from(card_w.max(1));
+    any && (0.20..=0.24).contains(&width)
+}
+
 fn reroll_button(rect: Rect) -> Rect {
     // Interior of the 92 x 56 button below a 428 x 704 reference card.
     let px = |n: u32| (f64::from(n) * f64::from(rect.h) / 704.).round() as u32;
@@ -134,6 +167,15 @@ pub(crate) fn sample_cards(
     cursor: Option<(u32, u32)>,
     mut read: impl FnMut(Rect) -> Option<RgbImage>,
 ) -> Option<Vec<CardSample>> {
+    // Stat anvils reuse the card frame but are not augments: show nothing.
+    let chips = cards
+        .iter()
+        .filter(|&&rect| read(anvil_band(rect)).is_some_and(|band| is_anvil_chip(&band, rect.w)))
+        .count();
+    let anvil = chips * 2 > cards.len();
+    if anvil {
+        return Some(Vec::new());
+    }
     cards
         .iter()
         .map(|&rect| {
@@ -203,6 +245,22 @@ mod tests {
             "다중 공격",
         ];
         Matcher::new(&names.map(|name| (name.to_owned(), grade))).unwrap()
+    }
+
+    #[test]
+    fn anvil_chip_is_wider_than_an_augment_chip() {
+        let band = |w: u32| {
+            RgbImage::from_fn(255, 30, |x, y| {
+                if (80..80 + w).contains(&x) && (5..25).contains(&y) {
+                    Rgb([160, 155, 140])
+                } else {
+                    Rgb([2, 16, 19])
+                }
+            })
+        };
+        assert!(is_anvil_chip(&band(93), 425));
+        assert!(!is_anvil_chip(&band(57), 425));
+        assert!(!is_anvil_chip(&RgbImage::from_pixel(255, 30, Rgb([2, 16, 19])), 425));
     }
 
     #[test]

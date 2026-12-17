@@ -7476,6 +7476,29 @@ html[data-champ-select=""] .title-bar::after {
 .ingame-score-tooltip p { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin: 0; }
 .ingame-score-tooltip small { overflow: hidden; min-width: 0; color: #e9ecf1; font-size: 0.875rem; line-height: 1.25rem; white-space: nowrap; text-overflow: ellipsis; }
 .ingame-score-tooltip b { font-size: 2rem; font-weight: 400; line-height: 2.25rem; }
+.ingame-matchup-tooltip small[data-lower='true'] { color: var(--muted); }
+.ingame-matchup-tooltip.ingame-score-tooltip footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.125rem 0.75rem; }
+.ingame-matchup-tooltip footer b { color: #c4cad6; font-size: 0.75rem; font-weight: 500; line-height: 1.125rem; }
+.ingame-matchup-tooltip footer small { flex: 0 0 100%; color: #ffc65c; font-size: 0.6875rem; line-height: 1rem; white-space: normal; }
+.ingame-matchup-tooltip b { font-size: 1.625rem; line-height: 1.875rem; }
+.counter-tooltip.ingame-score-info { width: 12rem; padding: 0; overflow: hidden; border: 0; border-radius: 0.75rem; background: #202737; box-shadow: 0 0.75rem 2rem #000b, 0 0 0 1px #ffffff14; color: #e9ecf1; white-space: normal; text-align: left; line-height: 1.125rem; word-break: keep-all; font-variant-numeric: tabular-nums; }
+.ingame-score-info div { padding: 0.625rem 0.75rem 0.5rem; }
+.ingame-score-info h4 { margin: 0; color: var(--muted); font-size: 0.8125rem; font-weight: 500; }
+.ingame-score-info p { display: flex; align-items: baseline; gap: 0.5rem; margin: 0 0 0.4375rem; }
+.ingame-score-info p b { font-size: 1.375rem; font-weight: 500; line-height: 1.5rem; }
+.ingame-score-info strong { color: var(--muted); font-size: 0.8125rem; font-weight: 500; }
+.ingame-score-info i { position: relative; display: block; height: 0.25rem; border-radius: 0.125rem; background: #ffffff14; }
+.ingame-score-info i::before { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--score); border-radius: 0.125rem; background: #8f9bb3; }
+.ingame-score-info i::after { content: ''; position: absolute; top: -0.125rem; bottom: -0.125rem; left: 50%; width: 2px; margin-left: -1px; background: #e9ecf1; }
+.ingame-score-scale { display: flex; justify-content: space-between; margin-top: 0.3125rem; padding: 0; color: var(--muted); }
+.ingame-score-info small { color: var(--muted); font-size: 0.6875rem; }
+.ingame-score-info div[data-higher='true'] p b { color: #82d9a6; }
+.ingame-score-info div[data-higher='true'] i::before { background: #82d9a6; }
+.ingame-score-info ul { display: grid; gap: 0.375rem; margin: 0; padding: 0.625rem 1rem; list-style: none; border-top: 1px solid #ffffff10; }
+.ingame-score-info li { display: flex; justify-content: space-between; gap: 0.75rem; }
+.ingame-score-info li b { flex: none; font-size: 0.8125rem; font-weight: 500; }
+.ingame-score-info li small { text-align: right; }
+.ingame-score-info footer { display: block; padding: 0.375rem 0.75rem; background: #191f2d; color: var(--muted); font-size: 0.75rem; }
 .ingame-score-tooltip b[data-lower='true'] { color: var(--muted); }
 .ingame-score-tooltip em { color: var(--muted); font-size: 0.875rem; font-style: normal; }
 .ingame-score-tooltip em[data-lead='blue'] { color: #29b9ff; }
@@ -7534,6 +7557,7 @@ html[data-champ-select=""] .title-bar::after {
 .ingame-name strong { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ingame-name-reserve { flex: none; height: 0; overflow: hidden; visibility: hidden; white-space: pre; font-size: 0.8125rem; }
 .ingame-name [data-self='true'] { color: #00b0ff; }
+.ingame-name [data-self='true'] .ingame-name-tag { color: #00b0ff; }
 .ingame-name-tag { color: var(--muted); }
 /* 아래로 내린 닉네임 위를 .ingame-stats 상자가 덮으므로 이름·티어 묶음째 올린다(태그 없는 카드는 묶음에 translate가 있어 닉네임만 올리면 갇힌다).
    빈 곳은 클릭을 받지 않아 아래 내용이 그대로 눌리고, 닉네임은 글자만 받는다 */
@@ -7646,6 +7670,7 @@ html[data-champ-select=""] .title-bar::after {
 .ingame-runes .match-asset + .match-asset img { transform: none; }
 
 .ingame-champion { display: contents; }
+.ingame-portrait-anchor { display: contents; }
 /* 룬·스펠과 초상화 밑단을 KDA·판수 글자 밑단에 맞춘다 */
 .ingame-player > .ingame-loadout,
 .ingame-player .ingame-portrait { align-self: end; }

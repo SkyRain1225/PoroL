@@ -376,6 +376,47 @@ fn apply_spellitem(build: &mut RiftBuild, body: &str, query: CounterQuery) -> bo
 
 const MIN_VERSUS_GAMES: u32 = 100;
 
+/// Win rate of `champion` against one lane opponent (fraction 0..1).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaneMatchup {
+    pub win_rate: f64,
+    pub games: Option<u32>,
+}
+
+/// Looks up `champion` vs `opponent` in the lane's versus table.
+pub async fn matchup(
+    counters: &LolpsCounters,
+    champion: ChampionId,
+    opponent: u32,
+    lane: Lane,
+    filter: TierFilter,
+    tiers: &CachedTierSource<impl TierSource>,
+) -> Result<Option<LaneMatchup>> {
+    let query = counters.query(champion, lane, filter, tiers).await?;
+    let body = read_response(counters.versus_request(query)).await?;
+    Ok(versus_row(&body, opponent))
+}
+
+fn versus_row(body: &str, opponent: u32) -> Option<LaneMatchup> {
+    let response = serde_json::from_str::<Value>(body).ok()?;
+    let data = &response["data"];
+    let ids = as_list(data.get("counterChampionIdList"));
+    let rates = as_list(data.get("counterWinrateList"));
+    let counts = as_list(data.get("counterCountList"));
+    if ids.len() != rates.len() || ids.len() != counts.len() {
+        return None;
+    }
+    ids.iter().zip(rates).zip(counts).find_map(|((id, rate_value), count)| {
+        (asset_id(Some(id)) == Some(opponent)).then(|| {
+            rate(Some(rate_value)).map(|win_rate| LaneMatchup {
+                win_rate,
+                games: integer(Some(count)),
+            })
+        })?
+    })
+}
+
 /// Replaces the 5-entry matchup lists with the full versus table: the six
 /// lowest win rates are counters, the six highest are easy matchups.
 fn apply_versus(build: &mut RiftBuild, body: &str) -> bool {
@@ -967,6 +1008,15 @@ mod tests {
             rates.join(","),
             games.join(",")
         )
+    }
+
+    #[test]
+    fn versus_row_finds_the_lane_opponent() {
+        let row = versus_row(&versus_body(5), 13).unwrap();
+        assert!((row.win_rate - 0.425).abs() < 1e-9);
+        assert_eq!(row.games, Some(100));
+        assert!(versus_row(&versus_body(5), 99).is_none());
+        assert!(versus_row("not json", 13).is_none());
     }
 
     #[test]

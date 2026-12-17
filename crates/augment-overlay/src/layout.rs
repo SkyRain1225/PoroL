@@ -113,6 +113,8 @@ impl CardLayouts {
             [0.28, 0.50, 0.72].into_iter().all(|fraction| {
                 let x = card.x + (f64::from(card.w) * fraction).round() as u32;
                 match (pixel(x, rim_y), pixel(x, inside_y)) {
+                    // The centre art can be bright, so only the flanks check the inside.
+                    (Some(rim), _) if fraction == 0.50 => rim >= 145,
                     (Some(rim), Some(inside)) => {
                         rim >= 145 && inside < 105 && rim.saturating_sub(inside) >= 95
                     }
@@ -120,9 +122,13 @@ impl CardLayouts {
                 }
             })
         };
+        // Art or a badge can hide one card's rim, so one miss is tolerated.
+        // A wrong layout never fully matches any card, so this stays unambiguous.
+        let matches =
+            |row: &&[Rect]| row.iter().filter(|card| has_frame(card)).count() + 1 >= row.len();
         match (
-            self.three.as_ref().filter(|row| row.iter().all(has_frame)),
-            self.four.as_ref().filter(|row| row.iter().all(has_frame)),
+            self.three.as_ref().map(|row| &row[..]).filter(matches),
+            self.four.as_ref().map(|row| &row[..]).filter(matches),
         ) {
             (Some(row), None) => row,
             (None, Some(row)) => row,

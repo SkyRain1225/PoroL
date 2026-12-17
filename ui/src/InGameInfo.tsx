@@ -1,3 +1,5 @@
+import { invoke } from '@tauri-apps/api/core';
+import { useEffect, useState } from 'react';
 import { AugmentTooltip } from './Arena';
 import type { CSSProperties } from 'react';
 import type { GameData } from './api/tierApi';
@@ -214,7 +216,7 @@ function TeamHeader({ side, data, snapshot }: { side: keyof typeof teams; data?:
   );
 }
 
-function Player({ player, data, info, isSelf, onSearch, onOpenChampion }: { player: InGameParticipant; data?: GameData; info: InGameSnapshot['participantInfo'][string]; isSelf: boolean; onSearch?: (name: string, tag: string) => void; onOpenChampion?: OpenMatchChampion }) {
+function Player({ player, data, info, isSelf, onSearch, onOpenChampion, laneOpponent }: { player: InGameParticipant; data?: GameData; laneOpponent?: InGameParticipant; info: InGameSnapshot['participantInfo'][string]; isSelf: boolean; onSearch?: (name: string, tag: string) => void; onOpenChampion?: OpenMatchChampion }) {
   const side = player.teamId === 100 ? 'blue' : 'red';
   const { tier, rank, lp, psScore, mainLane, mainLanes, ganked, turrets, seasonStat, championStat, matchResults } = info;
   const champion = player.championId == null ? '챔피언 정보 없음' : championName(player.championId, data);
@@ -315,12 +317,26 @@ function Player({ player, data, info, isSelf, onSearch, onOpenChampion }: { play
         </div>
       </div>
       <div className="ingame-champion">
-        {player.championId != null && <button type="button" className="ingame-portrait" data-champion-id={player.championId}
-          aria-label={`${champion} 빌드 보기`}
-          onClick={event => onOpenChampion?.(player.championId!, champion, event.currentTarget,
-            player.laneId == null ? undefined : buildLanes[player.laneId])}>
-          <img src={portraitUrl(player.championId)} onError={recoverPortrait} alt="" width={64} height={64} />
-        </button>}
+        {player.championId != null && (() => {
+          const button = <button type="button" className="ingame-portrait" data-champion-id={player.championId}
+            aria-label={`${champion} 빌드 보기`}
+            onClick={event => onOpenChampion?.(player.championId!, champion, event.currentTarget,
+              player.laneId == null ? undefined : buildLanes[player.laneId])}>
+            <img src={portraitUrl(player.championId)} onError={recoverPortrait} alt="" width={64} height={64} />
+          </button>;
+          if (player.laneId == null || laneOpponent?.championId == null) return button;
+          const opponentId = laneOpponent.championId;
+          const opponent = championName(opponentId, data);
+          const mine = player.championId!;
+          const buildLane = buildLanes[player.laneId] ?? 'mid';
+          return (
+            <AugmentTooltip anchorClassName="ingame-portrait-anchor" tooltipClassName="ingame-score-tooltip ingame-matchup-tooltip" placement="cursor-above" tabIndex={-1}
+              text={() => <LaneMatchup championId={mine} opponentId={opponentId} lane={buildLane}
+                names={{ mine: champion, opponent }} mineSide={side} />}>
+              {button}
+            </AugmentTooltip>
+          );
+        })()}
       </div>
     </article>
   );
@@ -344,33 +360,87 @@ function GameLine({ snapshot, minutes }: { snapshot: InGameSnapshot; minutes: nu
 }
 
 // 점수에 올리면 맞라인 두 점수를 견줘 보여 준다. 산정 항목 설명은 LoL.PS 화면 문구를 줄인 것.
-function ScoreMatchup({ blue, red, names }: { blue: number | null; red: number | null; names: { blue: string; red: string } }) {
-  const scores = { blue: blue == null ? null : Math.round(blue), red: red == null ? null : Math.round(red) };
-  const gap = scores.blue == null || scores.red == null ? null : scores.blue - scores.red;
-  const total = (scores.blue ?? 0) + (scores.red ?? 0);
-  const score = (team: 'blue' | 'red') => (
-    <b data-lower={gap != null && (team === 'blue' ? gap < 0 : gap > 0)}>{scores[team] ?? '—'}</b>
-  );
+type LaneMatchupResult = { winRate: number; games: number | null } | null;
+const laneMatchupCache = new Map<string, Promise<LaneMatchupResult>>();
+// 에메랄드+ 기준, 가장 최근 패치.
+const matchupTier = 2;
+const minMatchupGames = 100;
+
+function fetchLaneMatchup(championId: number, opponentId: number, lane: string) {
+  const key = `${championId}:${opponentId}:${lane}`;
+  let cached = laneMatchupCache.get(key);
+  if (!cached) {
+    cached = invoke<LaneMatchupResult>('lane_matchup', { championId, opponentId, lane, tier: matchupTier, version: null });
+    // 실패는 캐시하지 않아 다음 hover에서 다시 시도한다.
+    cached.catch(() => laneMatchupCache.delete(key));
+    laneMatchupCache.set(key, cached);
+  }
+  return cached;
+}
+
+// 초상화 hover: 맞라인 상대와의 승률. 왼쪽은 블루, 오른쪽은 레드로 점수 툴팁과 같은 자리.
+function LaneMatchup({ championId, opponentId, lane, names, mineSide }: { championId: number; opponentId: number; lane: string; names: { mine: string; opponent: string }; mineSide: 'blue' | 'red' }) {
+  const [state, setState] = useState<{ status: 'loading' } | { status: 'error' } | { status: 'done'; result: LaneMatchupResult }>({ status: 'loading' });
+  useEffect(() => {
+    let active = true;
+    fetchLaneMatchup(championId, opponentId, lane).then(
+      result => active && setState({ status: 'done', result }),
+      () => active && setState({ status: 'error' }),
+    );
+    return () => { active = false; };
+  }, [championId, opponentId, lane]);
+  const blueName = mineSide === 'blue' ? names.mine : names.opponent;
+  const redName = mineSide === 'blue' ? names.opponent : names.mine;
+  if (state.status !== 'done' || !state.result) {
+    const text = state.status === 'loading' ? '맞라인 승률 불러오는 중' : state.status === 'error' ? '맞라인 승률을 불러오지 못했어요' : '맞라인 승률 자료가 없어요';
+    return <footer style={{ background: 'none', textAlign: 'center' }}>{text}</footer>;
+  }
+  const mine = Math.round(state.result.winRate * 1000) / 10;
+  const opponent = Math.round((100 - mine) * 10) / 10;
+  const blue = mineSide === 'blue' ? mine : opponent;
+  const red = mineSide === 'blue' ? opponent : mine;
+  const gap = blue - red;
+  const games = state.result.games;
   return <>
     <div>
       <p className="ingame-score-names">
-        <small>{names.blue}</small>
-        <small>{names.red}</small>
+        <small data-lower={gap < 0}>{blueName}</small>
+        <small data-lower={gap > 0}>{redName}</small>
       </p>
       <p className="ingame-score-values">
-        {score('blue')}
+        <b data-lower={gap < 0}>{blue}%</b>
         <em data-lead={gap ? (gap > 0 ? 'blue' : 'red') : undefined}>
-          {gap == null ? 'vs' : gap === 0 ? '=' : (
-            <svg viewBox="0 0 16 16" role="img" aria-label={`${gap > 0 ? names.blue : names.red} ${Math.abs(gap)}점 높음`}>
+          {gap === 0 ? '=' : (
+            <svg viewBox="0 0 16 16" role="img" aria-label={`${gap > 0 ? blueName : redName} 유리`}>
               <path d={gap > 0 ? 'M5 3l6 5-6 5' : 'M11 3L5 8l6 5'} />
             </svg>
           )}
         </em>
-        {score('red')}
+        <b data-lower={gap > 0}>{red}%</b>
       </p>
-      {gap != null && total > 0 && <i style={{ '--blue-share': `${(scores.blue! / total) * 100}%` } as CSSProperties} />}
+      <i style={{ '--blue-share': `${blue}%` } as CSSProperties} />
     </div>
-    <footer>최근 10경기 평균 · 50점이 1인분<br />라인전 · 캐리력 · 재화 활용도</footer>
+    <footer>
+      <span>에메랄드+ 기준 맞대결 승률</span>
+      {games != null && <b>{games.toLocaleString()} 게임</b>}
+      {(games ?? 0) < minMatchupGames && <small>표본이 적어 참고용이에요</small>}
+    </footer>
+  </>;
+}
+
+function ScoreExplain({ score, name, higher }: { score: number | null; name: string; higher: boolean }) {
+  const value = score == null ? null : Math.round(score);
+  const level = value == null ? null : value >= 65 ? '캐리 후보' : value >= 50 ? '평균 이상' : '평균 이하';
+  return <>
+    <div data-higher={higher}>
+      <p>
+        <b>{value ?? '—'}</b>
+        {level && <strong data-level={value! >= 65 ? 'high' : value! >= 50 ? 'mid' : 'low'}>{level}</strong>}
+      </p>
+      {value != null && <i style={{ '--score': `${Math.min(100, Math.max(0, value))}%` } as CSSProperties} />}
+      <span className="ingame-score-scale"><small>0</small><small>50 = 1인분</small><small>100</small></span>
+    </div>
+    <footer>10경기 평균 · 라인전·캐리력·재화</footer>
   </>;
 }
 
@@ -579,10 +649,10 @@ export function InGameInfo({ gameData: data, state, onRetry, onRedetect, redetec
           return (
             <section key={lane.id} aria-label={lane.label}>
               <div className="ingame-grid ingame-row">
-                <Player info={snapshot.participantInfo[blue.puuid]!} isSelf={blue.puuid === selfPuuid} player={blue} data={data} onSearch={onSearch} onOpenChampion={onOpenChampion} />
+                <Player info={snapshot.participantInfo[blue.puuid]!} isSelf={blue.puuid === selfPuuid} player={blue} laneOpponent={red} data={data} onSearch={onSearch} onOpenChampion={onOpenChampion} />
                 <div className="ingame-matchup">
                   <div className="ingame-score ingame-blue">
-                    <AugmentTooltip anchorClassName="ingame-score-anchor" tooltipClassName="ingame-score-tooltip" text={<ScoreMatchup blue={blueScore ?? null} red={redScore ?? null} names={matchupNames} />}>
+                    <AugmentTooltip anchorClassName="ingame-score-anchor" tooltipClassName="ingame-score-info" text={<ScoreExplain score={blueScore ?? null} name={matchupNames.blue} higher={blueScore != null && redScore != null && Math.round(blueScore) > Math.round(redScore)} />}>
                       <strong data-higher={blueScore != null && redScore != null && Math.round(blueScore) > Math.round(redScore)}>
                         <span className="build-sr-only">블루 팀 점수 </span>{blueScore == null ? '—' : Math.round(blueScore)}
                       </strong>
@@ -593,14 +663,14 @@ export function InGameInfo({ gameData: data, state, onRetry, onRedetect, redetec
                       names={matchupNames} />
                   </div>
                   <div className="ingame-score ingame-red">
-                    <AugmentTooltip anchorClassName="ingame-score-anchor" tooltipClassName="ingame-score-tooltip" text={<ScoreMatchup blue={blueScore ?? null} red={redScore ?? null} names={matchupNames} />}>
+                    <AugmentTooltip anchorClassName="ingame-score-anchor" tooltipClassName="ingame-score-info" text={<ScoreExplain score={redScore ?? null} name={matchupNames.red} higher={redScore != null && blueScore != null && Math.round(redScore) > Math.round(blueScore)} />}>
                       <strong data-higher={redScore != null && blueScore != null && Math.round(redScore) > Math.round(blueScore)}>
                         <span className="build-sr-only">레드 팀 점수 </span>{redScore == null ? '—' : Math.round(redScore)}
                       </strong>
                     </AugmentTooltip>
                   </div>
                 </div>
-                <Player info={snapshot.participantInfo[red.puuid]!} isSelf={red.puuid === selfPuuid} player={red} data={data} onSearch={onSearch} onOpenChampion={onOpenChampion} />
+                <Player info={snapshot.participantInfo[red.puuid]!} isSelf={red.puuid === selfPuuid} player={red} laneOpponent={blue} data={data} onSearch={onSearch} onOpenChampion={onOpenChampion} />
               </div>
             </section>
           );

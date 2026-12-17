@@ -456,6 +456,37 @@ async fn champion_counters(
 }
 
 #[tauri::command]
+async fn lane_matchup(
+    champion_id: ChampionId,
+    opponent_id: u32,
+    lane: String,
+    tier: u32,
+    version: Option<u32>,
+    state: State<'_, TierState>,
+) -> Result<Option<lolps_build::LaneMatchup>, String> {
+    let Some(lane) = champion_lane(&lane) else {
+        return Err("invalid-lane".to_string());
+    };
+    let Some(sources) = &state.0 else {
+        return Err("lolps-unavailable".to_string());
+    };
+    let filter = TierFilter {
+        tier_id: tier,
+        version_id: version,
+    };
+    lolps_build::matchup(
+        &sources.counters,
+        champion_id,
+        opponent_id,
+        lane,
+        filter,
+        &sources.tiers,
+    )
+    .await
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 async fn champion_patch_history(
     champion_id: ChampionId,
     state: State<'_, TierState>,
@@ -960,6 +991,7 @@ pub fn run() -> tauri::Result<()> {
             tier_versions,
             tier_list,
             champion_counters,
+            lane_matchup,
             champion_patch_history,
             latest_patch_notes,
             open_official_patch_notes,
