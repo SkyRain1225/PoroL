@@ -374,6 +374,8 @@ fn apply_spellitem(build: &mut RiftBuild, body: &str, query: CounterQuery) -> bo
     applied
 }
 
+const MIN_VERSUS_GAMES: u32 = 100;
+
 /// Replaces the 5-entry matchup lists with the full versus table: the six
 /// lowest win rates are counters, the six highest are easy matchups.
 fn apply_versus(build: &mut RiftBuild, body: &str) -> bool {
@@ -398,6 +400,15 @@ fn apply_versus(build: &mut RiftBuild, body: &str) -> bool {
             win_rate,
             games: integer(Some(count)),
         });
+    }
+    // The full table includes one- or two-game matchups at 0% / 100%; keep
+    // sampled ones, or the most played when too few pass.
+    let played = |o: &Opponent| o.games.unwrap_or(0);
+    if rows.iter().filter(|o| played(o) >= MIN_VERSUS_GAMES).count() >= 12 {
+        rows.retain(|o| played(o) >= MIN_VERSUS_GAMES);
+    } else {
+        rows.sort_by_key(|o| std::cmp::Reverse(played(o)));
+        rows.truncate(12);
     }
     rows.sort_by(|a, b| a.win_rate.total_cmp(&b.win_rate));
     let weak_len = rows.len().div_ceil(2).min(6);
@@ -979,6 +990,20 @@ mod tests {
         }
         assert!(apply_versus(&mut build, &versus_body(1)));
         assert_eq!((build.weak.len(), build.strong.len()), (1, 0));
+    }
+
+    #[test]
+    fn versus_ignores_tiny_samples_when_enough_remain() {
+        let mut build = parse(BODY, query()).unwrap();
+        let ids: Vec<_> = (1..=20).map(|i| (i + 10).to_string()).collect();
+        let rates: Vec<_> = (0..20).map(|i| if i == 0 { "0".into() } else { format!("{}.5", 40 + i) }).collect();
+        let games: Vec<_> = (0..20).map(|i| if i == 0 { "2" } else { "300" }.to_string()).collect();
+        let body = format!(
+            r#"{{"data":{{"counterChampionIdList":[{}],"counterWinrateList":[{}],"counterCountList":[{}]}}}}"#,
+            ids.join(","), rates.join(","), games.join(",")
+        );
+        assert!(apply_versus(&mut build, &body));
+        assert!(build.weak.iter().chain(&build.strong).all(|o| o.champion_id != 11));
     }
 
     #[test]
