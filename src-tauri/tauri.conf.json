@@ -1,6 +1,6 @@
 {
   "productName": "PoroL",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "identifier": "com.porol.app",
   "build": {
     "frontendDist": "../ui/dist",
@@ -12,6 +12,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "visible": false,
         "title": "PoroL",
         "width": 1280,

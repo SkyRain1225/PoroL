@@ -279,7 +279,6 @@ impl Overlay {
     }
 }
 
-#[tauri::command]
 pub fn set_skill_overlay_enabled(enabled: bool, state: State<'_, Overlay>) {
     state.enabled.send_if_modified(|current| {
         let changed = *current != enabled;

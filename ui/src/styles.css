@@ -67,19 +67,10 @@ body {
   margin: 0;
 }
 
-:root.skill-overlay-window {
-  background: transparent;
+html[data-paused] *, html[data-paused] *::before, html[data-paused] *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
 }
-
-.skill-overlay { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.skill-overlay svg { position: absolute; inset: 0; width: 100%; height: 100%; animation: 720ms cubic-bezier(.37, 0, .63, 1) infinite alternate; }
-.skill-overlay .skill-overlay-glow { animation-name: skill-overlay-pulse; will-change: opacity; }
-.skill-overlay-glow g rect { fill: #29b9ff; opacity: .95; }
-.skill-overlay .skill-overlay-arrow { fill: #a5e4ff; animation-name: skill-overlay-bob; will-change: transform; }
-/* The glow keeps its size and is brightest while the arrow is down. -4.9% is 11 of the 225 viewBox units. */
-@keyframes skill-overlay-bob { from { transform: translateY(-4.9%); } to { transform: translateY(0); } }
-@keyframes skill-overlay-pulse { from { opacity: .55; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .skill-overlay .skill-overlay-glow, .skill-overlay .skill-overlay-arrow { animation: none; } }
 
 button {
   font: inherit;
@@ -4613,7 +4604,7 @@ html[data-champ-select=""] .title-bar::after {
 }
 
 /* Windows 10은 테두리 없는 창의 좌우·아래에만 1px 선을 그려서 위쪽 선을 직접 맞춘다. */
-:root:not(.skill-overlay-window) body::before {
+:root body::before {
   content: '';
   position: fixed;
   inset: 0 0 auto;
@@ -5573,6 +5564,25 @@ html[data-champ-select=""] .title-bar::after {
   user-select: none;
 }
 .app-notes-preview img { display: block; width: min(var(--preview-icon-size), 100%); aspect-ratio: 1; border-radius: 0.375rem; object-fit: cover; }
+.app-notes-page article section[data-preview="memory"]:first-of-type .app-notes-preview { min-height: 5.5rem; }
+.app-notes-memory {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  gap: 0.75rem 1rem;
+  align-items: center;
+  width: min(90%, 36rem);
+  text-align: right;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.app-notes-memory > svg {
+  grid-row: 1 / span 2;
+  width: var(--preview-icon-size);
+  color: var(--accent);
+}
+.app-notes-memory .memory-bar { height: 0.5rem; border-radius: 1rem; background: var(--preview-shape); }
+.app-notes-memory .memory-bar:last-of-type { width: calc(100% * 2.34 / 135); background: var(--accent); }
+.app-notes-memory strong { color: var(--accent); }
 [data-preview="win"] .app-notes-preview {
   --preview-min-height: 9.5rem;
   display: grid;

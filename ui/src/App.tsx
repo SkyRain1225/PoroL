@@ -3,6 +3,9 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { AppNotes, type NotesPlace } from './AppNotes';
 import type { CSSProperties, RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { listen } from '@tauri-apps/api/event';
+import { legacyPreferences, savePreferences, type Preferences } from './preferences';
+import { useWindowVisible, WindowVisible } from './useWindowVisible';
 import { invoke } from '@tauri-apps/api/core';
 import type { MayhemChampionRow, ModeChampion, ModeQuery, OpggMode, ChampionCounters, ChampionMatchup, TierId, GameData, Lane, PatchVersion, Skill, TierApi, TierEntry } from './api/tierApi';
 import { Arena, AugmentEmpty, RankCell, SearchBox, TierSortHeader, nameMatches, searchableName, tierIcons } from './Arena';
@@ -508,7 +511,8 @@ function useLolpsList(
   const fallback = previous?.api === api && previous.lane === lane && previous.key !== key
     ? previous.entries : undefined;
   const savedRows = snapshot?.tier === tier && snapshot.version === version ? snapshot.lanes[lane] : undefined;
-  const entries = enabled ? (failed ? savedRows : data ?? fallback) : undefined;
+  const entries = enabled ? (failed ? savedRows : data ?? fallback)
+    : previous?.key === key && previous.lane === lane ? previous.entries : undefined;
 
   useEffect(() => {
     if (data) lastShown.current = { api, lane, key, entries: data };
@@ -549,45 +553,20 @@ function useLolpsList(
     loading: loading || (enabled && !versionsReady), pending: loading, failed, retry };
 }
 
-const autoRuneKey = 'porol.autoRune';
-const autoLaunchKey = 'porol.autoLaunch';
-const autoItemKey = 'porol.autoItemSet';
-const autoSpellKey = 'porol.autoSpell';
-const overlayKey = 'porol.overlay.v2';
-const skillOverlayKey = 'porol.skillOverlay.v2';
-const augmentOverlayKey = 'porol.augmentOverlay';
-const autoAcceptKey = 'porol.autoAccept.v2';
-const autoAcceptDelayKey = 'porol.autoAcceptDelay';
-const autoUpdateKey = 'porol.autoUpdateEnabled';
 const flashKeyStorageKey = 'porol.flashKey';
-
-/** 끄면 대기 중인 자동 적용을 취소한다. */
-function useAutoApply(key: string, cancel: string | (() => void), api: TierApi, defaultOn = true) {
-  const [on, setOn] = useState(() => {
-    try {
-      const stored = window.localStorage.getItem(key);
-      return defaultOn ? stored !== '0' : stored === '1';
-    } catch { return defaultOn; }
-  });
-  const toggle = useCallback(() => {
-    setOn(current => {
-      const next = !current;
-      try { window.localStorage.setItem(key, next ? '1' : '0'); } catch { /* 이번 실행에서만 유지 */ }
-      if (!next && api === tauriTierApi && '__TAURI_INTERNALS__' in window) {
-        if (typeof cancel === 'string') void invoke(cancel).catch(() => {});
-        else cancel();
-      }
-      return next;
-    });
-  }, [key, cancel, api]);
-  return [on, toggle] as const;
-}
 
 export function App({
   api,
   updater = tauriUpdater,
+  initialPreferences,
   sourceLabel,
-}: { api: TierApi; updater?: Updater; sourceLabel?: string }) {
+}: { api: TierApi; updater?: Updater; initialPreferences?: Preferences; sourceLabel?: string }) {
+  const visible = useWindowVisible();
+  const [prefs, setPrefs] = useState(() => initialPreferences ?? legacyPreferences());
+  const { autoUpdate, autoLaunch, autoAccept, autoAcceptDelay, autoRune, autoItem, autoSpell,
+    skillOverlay, augmentOverlay, overlayEnabled } = prefs;
+  const changePreferences = (changes: Partial<Preferences>) => setPrefs(current => ({ ...current, ...changes }));
+  useEffect(() => savePreferences(prefs), [prefs]);
   const [mode, setMode] = useState<TierMode>('rift');
   const [riftLane, setRiftLane] = useState<RiftLane>('top');
   const [aramTab, setAramTab] = useState<AramTab>('mayhem');
@@ -630,6 +609,7 @@ export function App({
     change={next => setModeQueries(current => ({ ...current, [opggMode]: next }))} />;
   // 아레나·칼바람·아수라장 표는 처음 열 때 기다리지 않도록 앱이 뜬 뒤 조용히 미리 받아 둔다(협곡의 라인 미리 받기와 같은 방식).
   useEffect(() => {
+    if (!visible) return;
     const timer = window.setTimeout(() => {
       const warm = (key: string, load: () => Promise<unknown>) => { void loadTierData(key, load).catch(() => {}); };
       const arenaQuery: ModeQuery = { region: 'kr' };
@@ -646,7 +626,7 @@ export function App({
       warm(tierCacheKey(api, 'opgg', 'mayhem', 'augment', undefined), () => api.mayhemAugments());
     }, 2000);
     return () => window.clearTimeout(timer);
-  }, [api]);
+  }, [api, visible]);
   const [gameData, setGameData] = useState<GameData>();
   const [tier, setTier] = useState<TierId>(2);
   const [patches, setPatches] = useState<{ api: TierApi; versions: PatchVersion[] }>();
@@ -723,10 +703,6 @@ export function App({
     setInstallStarted(true);
   }, []);
   const [autoInstalling, setAutoInstalling] = useState(false);
-  const [autoUpdate, setAutoUpdate] = useState(() => {
-    try { return window.localStorage.getItem(autoUpdateKey) !== '0'; }
-    catch { return true; }
-  });
   const [autoUpdateOnStartup] = useState(autoUpdate);
   const sharedUpdater = useMemo<Updater>(() => {
     let checking: ReturnType<Updater['check']> | undefined;
@@ -737,10 +713,25 @@ export function App({
     };
   }, [updater]);
   useEffect(() => {
-    try { window.localStorage.setItem(autoUpdateKey, autoUpdate ? '1' : '0'); }
-    catch { /* 이번 실행에서만 유지 */ }
-  }, [autoUpdate]);
-  useEffect(() => {
+    if (updater === tauriUpdater && '__TAURI_INTERNALS__' in window) {
+      let active = true;
+      let received = false;
+      const sync = (installing: boolean) => {
+        if (!active) return;
+        autoInstallInProgress.current = installing;
+        setAutoInstalling(installing);
+        if (installing) setInstallStarted(true);
+      };
+      const listener = listen<boolean>('auto-installing', ({ payload }) => {
+        received = true;
+        sync(payload);
+      });
+      void listener.then(async () => {
+        const status = await invoke<boolean>('auto_installing');
+        if (!received) sync(status);
+      }).catch(() => {});
+      return () => { active = false; void listener.then(off => off()).catch(() => {}); };
+    }
     if (!autoUpdateOnStartup) return;
     let active = true;
     queueMicrotask(async () => {
@@ -758,40 +749,7 @@ export function App({
       }
     });
     return () => { active = false; };
-  }, [autoUpdateOnStartup, sharedUpdater]);
-  const [autoLaunch, setAutoLaunch] = useState(() => {
-    try { return window.localStorage.getItem(autoLaunchKey) !== '0'; }
-    catch { return true; }
-  });
-  useEffect(() => {
-    try { window.localStorage.setItem(autoLaunchKey, autoLaunch ? '1' : '0'); }
-    catch { /* 이번 실행에서만 유지 */ }
-    if ('__TAURI_INTERNALS__' in window) {
-      void invoke('set_auto_launch', { enabled: autoLaunch })
-        .catch(() => console.error('자동 열기 설정을 전달하지 못했습니다.'));
-    }
-  }, [autoLaunch]);
-  const [autoAccept, setAutoAccept] = useState(() => {
-    try { return window.localStorage.getItem(autoAcceptKey) !== '0'; }
-    catch { return true; }
-  });
-  const [autoAcceptDelay, setAutoAcceptDelay] = useState(() => {
-    try {
-      const stored = Number(window.localStorage.getItem(autoAcceptDelayKey));
-      return Number.isInteger(stored) ? Math.max(0, Math.min(8, stored)) : 0;
-    } catch { return 0; }
-  });
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(autoAcceptKey, autoAccept ? '1' : '0');
-      window.localStorage.setItem(autoAcceptDelayKey, String(autoAcceptDelay));
-    } catch { /* 이번 실행에서만 유지 */ }
-    if (api === tauriTierApi && '__TAURI_INTERNALS__' in window) {
-      void invoke('set_auto_accept', { enabled: autoAccept, delaySecs: autoAcceptDelay })
-        .catch(() => console.error('자동 수락 설정을 전달하지 못했습니다.'));
-    }
-  }, [api, autoAccept, autoAcceptDelay]);
-  const [autoRune, toggleAutoRune] = useAutoApply(autoRuneKey, 'cancel_rune_apply', api);
+  }, [autoUpdateOnStartup, sharedUpdater, updater]);
   const activeItemRequest = useRef<ItemSetRequest>();
   const activeSpellRequest = useRef<SpellRequest>();
   const lastItemSetKey = useRef<string>();
@@ -804,8 +762,6 @@ export function App({
     lastSpellRequest.current = undefined;
     cancelSpellApply();
   }, []);
-  const [autoItem, toggleAutoItem] = useAutoApply(autoItemKey, cancelAutoItem, api);
-  const [autoSpell, toggleAutoSpell] = useAutoApply(autoSpellKey, cancelAutoSpell, api);
   const [flashKey, setFlashKey] = useState<FlashKey>(() => {
     try { return window.localStorage.getItem(flashKeyStorageKey) === 'D' ? 'D' : 'F'; }
     catch { return 'F'; }
@@ -822,39 +778,18 @@ export function App({
   const [pendingPick, setPendingPick] = useState<LcuPick | null>(null);
   const [detailLcuPick, setDetailLcuPick] = useState<LcuPick | null>(null);
   const canAutoApply = api === tauriTierApi && '__TAURI_INTERNALS__' in window;
-  const [skillOverlay, setSkillOverlay] = useState(() => {
-    try { return window.localStorage.getItem(skillOverlayKey) !== '0'; }
-    catch { return true; }
-  });
-  useEffect(() => {
-    try { window.localStorage.setItem(skillOverlayKey, skillOverlay ? '1' : '0'); }
-    catch { /* 이번 실행에서만 유지 */ }
-  }, [skillOverlay]);
-  const [augmentOverlay, setAugmentOverlay] = useState(() => {
-    try { return window.localStorage.getItem(augmentOverlayKey) !== '0'; }
-    catch { return true; }
-  });
-  useEffect(() => {
-    try { window.localStorage.setItem(augmentOverlayKey, augmentOverlay ? '1' : '0'); }
-    catch { /* 이번 실행에서만 유지 */ }
-  }, [augmentOverlay]);
-  // 오버레이 전체 스위치가 꺼져 있으면 개별 기능은 선택값만 남기고 표시하지 않는다.
-  const [overlayEnabled, setOverlayEnabled] = useState(() => {
-    try { return window.localStorage.getItem(overlayKey) !== '0'; }
-    catch { return true; }
-  });
-  useEffect(() => {
-    try { window.localStorage.setItem(overlayKey, overlayEnabled ? '1' : '0'); }
-    catch { /* 이번 실행에서만 유지 */ }
-  }, [overlayEnabled]);
-  useEffect(() => {
-    if (canAutoApply) void invoke('set_skill_overlay_enabled', { enabled: overlayEnabled && skillOverlay }).catch(() => {});
-  }, [canAutoApply, overlayEnabled, skillOverlay]);
-
-  useEffect(() => {
-    if (canAutoApply) invoke('set_augment_overlay_enabled', { enabled: overlayEnabled && augmentOverlay }).catch(() => {});
-  }, [canAutoApply, overlayEnabled, augmentOverlay]);
-
+  const toggleAutoRune = () => {
+    if (autoRune && canAutoApply) void invoke('cancel_rune_apply').catch(() => {});
+    changePreferences({ autoRune: !autoRune });
+  };
+  const toggleAutoItem = () => {
+    if (autoItem && canAutoApply) cancelAutoItem();
+    changePreferences({ autoItem: !autoItem });
+  };
+  const toggleAutoSpell = () => {
+    if (autoSpell && canAutoApply) cancelAutoSpell();
+    changePreferences({ autoSpell: !autoSpell });
+  };
   const submitItemRequest = useCallback((request: ItemSetRequest) => {
     const pick = activeLcuPick.current;
     if (!canAutoApply || pick?.championId !== request.championId) return;
@@ -1021,9 +956,10 @@ export function App({
   const profileGame = useInGameSnapshot(ingameOpen && gameTarget !== null, gameTarget);
   const shownGame = gameTarget ? profileGame : ownGame;
   const ownGameLoaded = inGame && ownGame.state.status === 'ready';
-  useInGameSkillOrder(canAutoApply && inGame, { api, riftLane, tier, version, modeQueries });
+  useInGameSkillOrder(canAutoApply && inGame && overlayEnabled && skillOverlay, { api, riftLane, tier, version, modeQueries });
   const patchListFailed = versions === null && patchFailure === api;
-  const list = useLolpsList(api, mode === 'rift', versions !== null,
+  const needsTierData = visible || champSelecting || inGame || pendingPick !== null;
+  const list = useLolpsList(api, needsTierData && mode === 'rift', versions !== null,
     lane, tier, version, snapshot);
   const entries = patchListFailed ? list.savedRows : list.entries;
   const stale = list.stale || (patchListFailed && entries !== undefined);
@@ -1244,18 +1180,19 @@ export function App({
     ?? gameData?.champions[buildSelection.championId]?.name
     ?? entries?.find(row => row.championId === buildSelection.championId)?.name);
   useEffect(() => {
-    if (!needsGameData || gameData) return;
+    if (!needsTierData || !needsGameData || gameData) return;
     let active = true;
     void api.gameData().then(
       (data) => { if (active) setGameData(data); },
       () => {},
     );
     return () => { active = false; };
-  }, [api, needsGameData, gameData]);
+  }, [api, needsTierData, needsGameData, gameData]);
 
   useEffect(() => {
     let active = true;
     let timer: number | undefined;
+    if (!needsTierData) return;
     let retryDelay = initialPatchRetryDelay;
     let retryAfter = 0;
     let running = false;
@@ -1292,9 +1229,10 @@ export function App({
     loadVersions();
     return () => {
       active = false;
+      retryVersions.current = undefined;
       window.clearTimeout(timer);
     };
-  }, [api]);
+  }, [api, needsTierData]);
 
   const modeLabel = mode === 'aram'
     ? aramTabs.find(({ id }) => id === aramTab)!.label
@@ -1358,6 +1296,7 @@ export function App({
   }
 
   return (
+    <WindowVisible.Provider value={visible}>
     <PickReturnContext.Provider value={{
       go: canReturnToPick ? returnToPick : () => openPage('live'),
       current: viewingPick || sidebarPage === 'live',
@@ -1436,7 +1375,7 @@ export function App({
                   <span id="auto-accept-desc" className="settings-desc">매칭 수락 창이 뜨면 설정한 시간 뒤에 수락합니다.</span>
                 </div>
                 <button type="button" role="switch" className="settings-switch" aria-checked={autoAccept}
-                  aria-labelledby="auto-accept-label" aria-describedby="auto-accept-desc" onClick={() => setAutoAccept(on => !on)}>
+                  aria-labelledby="auto-accept-label" aria-describedby="auto-accept-desc" onClick={() => changePreferences({ autoAccept: !autoAccept })}>
                   <span className="settings-switch-thumb" aria-hidden="true" />
                 </button>
               </div>
@@ -1445,10 +1384,10 @@ export function App({
                 <div className="lane-picker settings-delay" role="group" aria-labelledby="auto-accept-delay-label"
                   data-off={!autoAccept || undefined}>
                   <button type="button" aria-label="수락 지연 1초 줄이기" disabled={!autoAccept || autoAcceptDelay === 0}
-                    onClick={() => setAutoAcceptDelay(value => Math.max(0, value - 1))}>−</button>
+                    onClick={() => changePreferences({ autoAcceptDelay: Math.max(0, autoAcceptDelay - 1) })}>−</button>
                   <output>{autoAcceptDelay}초</output>
                   <button type="button" aria-label="수락 지연 1초 늘리기" disabled={!autoAccept || autoAcceptDelay === 8}
-                    onClick={() => setAutoAcceptDelay(value => Math.min(8, value + 1))}>+</button>
+                    onClick={() => changePreferences({ autoAcceptDelay: Math.min(8, autoAcceptDelay + 1) })}>+</button>
                 </div>
               </div>
             </div>
@@ -1460,7 +1399,7 @@ export function App({
                   <span id="auto-launch-desc" className="settings-desc">PoroL이 트레이에 대기하다가 롤 클라이언트를 실행하면 창을 엽니다.</span>
                 </div>
                 <button type="button" role="switch" className="settings-switch" aria-checked={autoLaunch}
-                  aria-labelledby="auto-launch-label" aria-describedby="auto-launch-desc" onClick={() => setAutoLaunch(on => !on)}>
+                  aria-labelledby="auto-launch-label" aria-describedby="auto-launch-desc" onClick={() => changePreferences({ autoLaunch: !autoLaunch })}>
                   <span className="settings-switch-thumb" aria-hidden="true" />
                 </button>
               </div>
@@ -1470,7 +1409,7 @@ export function App({
                   <span id="auto-update-desc" className="settings-desc">앱을 켤 때 새 버전이 있으면 설치하고 다시 시작합니다.</span>
                 </div>
                 <button type="button" role="switch" className="settings-switch" aria-checked={autoUpdate}
-                  aria-labelledby="auto-update-label" aria-describedby="auto-update-desc" onClick={() => setAutoUpdate(on => !on)}>
+                  aria-labelledby="auto-update-label" aria-describedby="auto-update-desc" onClick={() => changePreferences({ autoUpdate: !autoUpdate })}>
                   <span className="settings-switch-thumb" aria-hidden="true" />
                 </button>
               </div>
@@ -1494,7 +1433,7 @@ export function App({
                   <span id="overlay-desc" className="settings-desc">게임 화면에 스킬 추천과 아수라장 증강 티어를 표시합니다.<br /><span className="settings-notice">전체 화면에서는 작동하지 않습니다. (테두리 없음·창 모드 사용)</span></span>
                 </div>
                 <button type="button" role="switch" className="settings-switch" aria-checked={overlayEnabled}
-                  aria-labelledby="overlay-label" aria-describedby="overlay-desc" onClick={() => setOverlayEnabled(on => !on)}>
+                  aria-labelledby="overlay-label" aria-describedby="overlay-desc" onClick={() => changePreferences({ overlayEnabled: !overlayEnabled })}>
                   <span className="settings-switch-thumb" aria-hidden="true" />
                 </button>
               </div>
@@ -1504,7 +1443,7 @@ export function App({
                   <span id="skill-overlay-desc" className="settings-desc">게임 중 스킬 포인트가 있으면 추천 스킬의 + 버튼을 강조합니다.</span>
                 </div>
                 <button type="button" role="switch" className="settings-switch" aria-checked={skillOverlay} disabled={!overlayEnabled}
-                  aria-labelledby="skill-overlay-label" aria-describedby="skill-overlay-desc" onClick={() => setSkillOverlay(on => !on)}>
+                  aria-labelledby="skill-overlay-label" aria-describedby="skill-overlay-desc" onClick={() => changePreferences({ skillOverlay: !skillOverlay })}>
                   <span className="settings-switch-thumb" aria-hidden="true" />
                 </button>
               </div>
@@ -1514,14 +1453,14 @@ export function App({
                   <span id="augment-overlay-desc" className="settings-desc">아수라장에서 증강을 고를 때 카드마다 티어를 표시합니다.</span>
                 </div>
                 <button type="button" role="switch" className="settings-switch" aria-checked={augmentOverlay} disabled={!overlayEnabled}
-                  aria-labelledby="augment-overlay-label" aria-describedby="augment-overlay-desc" onClick={() => setAugmentOverlay(on => !on)}>
+                  aria-labelledby="augment-overlay-label" aria-describedby="augment-overlay-desc" onClick={() => changePreferences({ augmentOverlay: !augmentOverlay })}>
                   <span className="settings-switch-thumb" aria-hidden="true" />
                 </button>
               </div>
             </div>
           </div>
         </section>}
-        <TeamBuilder api={api} active={teamOpen && !detailOpen} />
+        <TeamBuilder api={api} active={visible && teamOpen && !detailOpen} />
         {homeArtOpen && <HomeArt champions={gameData?.champions} />}
         {sidebarPage === 'appNotes' && <AppNotes onGo={openFromNotes} />}
         {sidebarPage === 'home' && <Home onOpenChampion={openHomeBuild} onSearch={(name, tag) => {
@@ -1629,7 +1568,7 @@ export function App({
                   lane={lane}
                   counterQuery={counterQuery}
                   requestCounters={requestCounters}
-                  visible={!detailOpen}
+                  visible={visible && !detailOpen}
                   onBuildOpen={openBuild}
                 />
               : <p className="status" role="status">{emptyMessage}</p>
@@ -1696,6 +1635,7 @@ export function App({
     </div>}
     </RefreshContext.Provider>
     </PickReturnContext.Provider>
+    </WindowVisible.Provider>
   );
 }
 

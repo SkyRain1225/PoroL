@@ -60,15 +60,11 @@ pub fn start(app: AppHandle) {
     // Tauri events are not buffered while the frontend is mounting.
     let handle = app.clone();
     let settings = app.state::<crate::AutoAcceptSettings>().subscribe();
-    let (ready, mut reloaded) = watch::channel(());
-    tauri::async_runtime::spawn(async move {
-        if reloaded.changed().await.is_ok() {
-            watch(handle, settings, reloaded).await;
-        }
-    });
+    let ready = app.state::<crate::autolaunch::MainWindow>().ready.clone();
+    tauri::async_runtime::spawn(watch(handle, settings, ready.subscribe()));
     // Later signals mean the webview reloaded and needs the current state again.
     app.listen("lcu-listeners-ready", move |_| {
-        ready.send_replace(());
+        ready.send_replace(true);
     });
 }
 
@@ -273,7 +269,7 @@ async fn subscribe(credentials: LcuCredentials, updates: watch::Sender<bool>) {
 async fn watch(
     app: AppHandle,
     mut settings: watch::Receiver<AutoAccept>,
-    mut reloaded: watch::Receiver<()>,
+    mut reloaded: watch::Receiver<bool>,
 ) {
     let install = app.state::<LolInstall>();
     let game_phase = app.state::<GamePhase>();
@@ -291,11 +287,14 @@ async fn watch(
     let mut last_session = None;
     loop {
         let started = Instant::now();
-        if reloaded.has_changed().unwrap_or(false) {
-            reloaded.borrow_and_update();
-            selection.resend();
-            reported_phase = None;
-        }
+        let ui_ready = {
+            let ready = reloaded.borrow_and_update();
+            if ready.has_changed() {
+                selection.resend();
+                reported_phase = None;
+            }
+            *ready
+        };
         let lockfile = install.folder().join("lockfile");
         if last_lockfile.as_ref() != Some(&lockfile) {
             overlay.reset();
@@ -304,6 +303,7 @@ async fn watch(
         }
         let mut delay = Duration::from_millis(1500);
         let credentials = read_lockfile(&lockfile);
+        crate::autolaunch::check_idle(&app, matches!(credentials, Ok(None)));
         last_lockfile = Some(lockfile);
         match credentials {
             Ok(Some(credentials)) => {
@@ -326,26 +326,32 @@ async fn watch(
                     );
                     if let Ok(phase) = phase {
                         overlay.update_phase(&phase, &c.client);
-                        if last_session.as_ref() != Some(&c.credentials) {
+                        let new_session = last_session.as_ref() != Some(&c.credentials);
+                        let missing = !ui_ready && app.get_webview_window("main").is_none();
+                        if new_session || missing {
                             last_session = Some(c.credentials.clone());
-                            if *preference.borrow() == Some(true) {
-                                crate::autolaunch::open(&app);
-                            }
+                            crate::autolaunch::schedule_open(
+                                &app,
+                                new_session && *preference.borrow() == Some(true),
+                            );
                         }
-                        match selection.poll(&app, &c.client, &phase, &overlay).await {
-                            Ok(()) => reported_error = None,
-                            Err(error) => {
-                                // 화면에는 안 보이는 실패라 이유가 바뀔 때만 로그에 남긴다.
-                                let error = error.to_string();
-                                if reported_error.as_ref() != Some(&error) {
-                                    eprintln!("[champ-select] poll failed in {phase}: {error}");
-                                    reported_error = Some(error);
+                        // A pick must not count as delivered before the UI can listen.
+                        if ui_ready {
+                            match selection.poll(&app, &c.client, &phase, &overlay).await {
+                                Ok(()) => reported_error = None,
+                                Err(error) => {
+                                    // 화면에는 안 보이는 실패라 이유가 바뀔 때만 로그에 남긴다.
+                                    let error = error.to_string();
+                                    if reported_error.as_ref() != Some(&error) {
+                                        eprintln!("[champ-select] poll failed in {phase}: {error}");
+                                        reported_error = Some(error);
+                                    }
+                                    overlay.invalidate_pick();
+                                    selection.update_bench(&app, None);
                                 }
-                                overlay.invalidate_pick();
-                                selection.update_bench(&app, None);
                             }
+                            report_phase(&app, &mut reported_phase, Some(&phase));
                         }
-                        report_phase(&app, &mut reported_phase, Some(&phase));
                         if let Ok(Some(remaining)) = c.poll_ready_check(&phase, &settings).await {
                             delay = remaining;
                         }
@@ -379,6 +385,10 @@ async fn watch(
                 _ = sleep(delay) => {},
                 _ = game_phase.refresh.notified() => {},
                 _ = settings.changed() => {},
+                _ = reloaded.changed() => {
+                    selection.resend();
+                    reported_phase = None;
+                },
                 result = c.connected.changed() => {
                     if result.is_err() {
                         overlay.reset();

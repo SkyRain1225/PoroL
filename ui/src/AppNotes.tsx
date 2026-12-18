@@ -24,6 +24,7 @@ const previewIcons = {
   rune: 'm12 3 5 8-5 10-5-10 5-8Zm-8 8h16',
   spell: 'm13 3-8 11h6l-1 7 9-11h-6l1-7Z',
   item: 'M4 8h16v12H4zM4 12h16M9 8V5h6v3',
+  memory: 'M3 5.5h18a1 1 0 0 1 1 1v2a1.5 1.5 0 0 0 0 3V15H2v-3.5a1.5 1.5 0 0 0 0-3v-2a1 1 0 0 1 1-1ZM6 8.5V12m4-3.5V12m4-3.5V12m4-3.5V12M3 15v3.5h18V15M6 15v3.5M9 15v3.5M12 15v3.5M15 15v3.5M18 15v3.5',
   windows: 'M4 5h7v6H4zm9 0h7v6h-7zm-9 8h7v6H4zm9 0h7v6h-7z',
 };
 
@@ -40,11 +41,28 @@ type Preview =
   | 'augments' | 'redetect' | 'bench' | 'fix'
   | 'settings' | 'select'
   | 'updater'
-  | 'tiers' | 'apply' | 'tools' | 'tray';
+  | 'tiers' | 'apply' | 'tools' | 'tray' | 'memory';
 type Section = { go?: NotesPlace; preview: Preview; title: string; tag: keyof typeof tags; text: string; items?: string[] };
 type Release = { version: string; headline: string; date?: string; intro: string; sections: Section[] };
 
 const releases: Release[] = [
+  {
+    version: '0.1.7',
+    headline: '더 가벼워진 PoroL',
+    date: '2026-12-18',
+    intro: '백그라운드에서 메모리와 CPU 사용량을 줄였습니다.',
+    sections: [
+      {
+        title: '백그라운드 대기 메모리 사용량 개선', tag: 'improved', preview: 'memory',
+        text: 'PoroL 화면을 보여 주는 웹뷰는 이제 롤을 켜거나 PoroL 창을 직접 열 때 실행됩니다. 트레이에서 대기할 때는 웹뷰를 미리 실행하지 않아 메모리 사용량이 이전 버전보다 약 98% 줄었습니다.',
+        items: [
+          '롤이 꺼진 상태에서 PoroL 창을 트레이에 숨기면 3분 후 웹뷰도 종료됩니다. 다시 열면 홈 화면이 나옵니다.',
+          '창을 숨기거나 최소화하면 애니메이션을 멈춰 CPU 사용량을 줄입니다.',
+          '스킬 추천 오버레이는 게임 중에만 실행됩니다.',
+        ],
+      },
+    ],
+  },
   {
     version: '0.1.6',
     headline: '버그 수정 패치',
@@ -323,6 +341,15 @@ function PreviewToggle({ label }: { label: string }) {
 function NotesPreview({ preview }: { preview: Preview }) {
   let content;
   switch (preview) {
+    case 'memory':
+      content = (
+        <div className="app-notes-memory">
+          <PreviewGlyph icon="memory" />
+          <span>v0.1.6</span><span className="memory-bar" /><span>135 MiB</span>
+          <span>v0.1.7</span><span className="memory-bar" /><strong>2.34 MiB</strong>
+        </div>
+      );
+      break;
     case 'win':
       content = <>
         {previewTeams.map(team => (
@@ -368,7 +395,7 @@ function NotesPreview({ preview }: { preview: Preview }) {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={previewIcons.bell} /></svg>
           <span>1</span>
         </div>
-        <div className="app-notes-preview-notification"><PreviewPortrait id={78} />PoroL 패치노트 v0.1.6</div>
+        <div className="app-notes-preview-notification"><PreviewPortrait id={78} />PoroL 패치노트 v{releases[0]!.version}</div>
       </>;
       break;
     case 'home':

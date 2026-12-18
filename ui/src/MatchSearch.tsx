@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { WindowVisible } from './useWindowVisible';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { matchSearchApi, type FlexRank, type MostPlayedChampion, type MostPlayedQueue, type RiotId, type SummonerSearch } from './api/matchSearchApi';
 import type { GameData, TierApi } from './api/tierApi';
 import { useGameData } from './itemTooltip';
@@ -108,12 +109,15 @@ function Profile({ summoner, data, refreshing, onRefresh, graphKey, onInGame }: 
     }
     wasRefreshing.current = refreshing;
   }, [refreshing]);
+  const visible = useContext(WindowVisible);
   const cooldown = Math.max(0, Math.ceil((cooldownEnd - now) / 1000));
   useEffect(() => {
+    if (!visible || !cooldownEnd) return;
+    setNow(Date.now());
     if (cooldownEnd <= Date.now()) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [cooldownEnd]);
+  }, [cooldownEnd, visible]);
   return <header className="match-profile">
     <PastSeasons seasons={summoner.pastSeasons} />
     <div className="match-identity">

@@ -7,6 +7,7 @@ mod lcu_watch;
 mod lol_install;
 mod match_search;
 mod portrait;
+mod preferences;
 mod skill_overlay;
 
 use std::{sync::Mutex, time::Duration};
@@ -27,7 +28,7 @@ use lcu::item_sets::{ItemSetApplier, ItemSetError};
 use lcu::runes::{ApplyError, RuneApplier, RuneApplyContext, RunePage};
 use lcu::spells::{FlashKey, SpellApplier, SpellError};
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use lol_install::LolInstall;
 
@@ -106,11 +107,6 @@ async fn in_game_pick(
         .in_game_pick()
         .await
         .map_err(|_| unavailable)
-}
-
-#[tauri::command]
-fn set_auto_accept(enabled: bool, delay_secs: i64, state: State<'_, AutoAcceptSettings>) {
-    state.send_replace(lcu::ready_check::AutoAccept::new(enabled, delay_secs));
 }
 
 #[tauri::command]
@@ -224,6 +220,41 @@ fn cancel_spell_apply(seq: u64, spells: State<'_, SpellApplier>) {
 struct PendingUpdate(Mutex<Option<poro_update::UpdateInfo>>);
 
 struct InstallGuard(tokio::sync::Semaphore);
+
+#[derive(Default)]
+struct AutoInstalling(std::sync::atomic::AtomicBool);
+
+#[tauri::command]
+fn auto_installing(status: State<'_, AutoInstalling>) -> bool {
+    status.0.load(std::sync::atomic::Ordering::Acquire)
+}
+
+fn start_auto_update(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        if !matches!(update_check(app.state()).await, Ok(Some(_))) {
+            return;
+        }
+        let set_status = |active| {
+            app.state::<AutoInstalling>()
+                .0
+                .store(active, std::sync::atomic::Ordering::Release);
+            let _ = app.emit("auto-installing", active);
+        };
+        set_status(true);
+        if update_install(
+            app.clone(),
+            Some(true),
+            app.state(),
+            app.state(),
+            app.state(),
+        )
+        .await
+        .is_err()
+        {
+            set_status(false);
+        }
+    });
+}
 
 #[derive(Serialize)]
 struct UpdateNotice {
@@ -826,8 +857,7 @@ async fn mayhem_champion_build(
 }
 
 pub fn run() -> tauri::Result<()> {
-    // Serialize plugin initialization through main-window setup. A second launch
-    // can forward its arguments only after both receiving windows exist.
+    // Do not forward a second launch until the tray and window manager are ready.
     #[cfg(windows)]
     let startup = autolaunch::instance_lock_file("startup.lock")?;
     #[cfg(windows)]
@@ -872,6 +902,9 @@ pub fn run() -> tauri::Result<()> {
                 .build(),
         )
         .manage(autolaunch::Preference::default())
+        .manage(autolaunch::MainWindow::default())
+        .manage(preferences::Store::default())
+        .manage(AutoInstalling::default())
         .manage(PendingUpdate::default())
         .manage(InstallGuard(tokio::sync::Semaphore::new(1)))
         .manage(lcu_watch::GamePhase::default())
@@ -910,6 +943,10 @@ pub fn run() -> tauri::Result<()> {
                 autolaunch::close(window);
             }
             if let tauri::WindowEvent::Resized(size) = event {
+                let _ = window.emit(
+                    "main-visible",
+                    window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false),
+                );
                 if size.width == 0 || size.height == 0 || window.is_minimized().unwrap_or(false) {
                     return;
                 }
@@ -930,23 +967,25 @@ pub fn run() -> tauri::Result<()> {
                 let instance = autolaunch::instance_lock_file("instance.lock")?;
                 instance.try_lock()?;
                 app.manage(instance);
-                drop(startup);
             }
             autolaunch::setup_tray(app.handle())?;
+            app.manage(LolInstall::new());
+            #[cfg(windows)]
+            skill_overlay::start(app.handle());
+            #[cfg(windows)]
+            augment_watch::start(app.handle());
+            lcu_watch::start(app.handle().clone());
+            let loaded = preferences::load(app.handle());
             if !std::env::args_os()
                 .skip(1)
                 .any(|arg| arg == autolaunch::BACKGROUND)
             {
-                autolaunch::open(app.handle());
-            }
-            app.manage(LolInstall::new());
-            #[cfg(windows)]
-            if skill_overlay::start(app.handle()).is_err() {
-                eprintln!("Skill overlay window is unavailable");
+                autolaunch::ensure(app.handle(), true)?;
+            } else if !loaded {
+                autolaunch::migrate_hidden(app.handle())?;
             }
             #[cfg(windows)]
-            augment_watch::start(app.handle());
-            lcu_watch::start(app.handle().clone());
+            drop(startup);
             if let Ok(root) = app.path().app_cache_dir() {
                 if let Some(cache) = portrait::Cache::new(root.join("portraits")) {
                     app.manage(cache);
@@ -970,13 +1009,12 @@ pub fn run() -> tauri::Result<()> {
             match_search::search_lp_history,
             match_search::search_flex_rank,
             app_version,
-            autolaunch::set_auto_launch,
-            set_auto_accept,
+            preferences::initialize_preferences,
+            preferences::save_preferences,
+            auto_installing,
             bench_swap,
             in_game_pick,
             team_lobby,
-            augment_watch::set_augment_overlay_enabled,
-            skill_overlay::set_skill_overlay_enabled,
             skill_overlay::set_skill_overlay_order,
             skill_overlay::restart_overlays,
             skill_overlay::set_in_game_skill_order,
@@ -1014,6 +1052,15 @@ pub fn run() -> tauri::Result<()> {
         ])
         .build(tauri::generate_context!())?
         .run(move |_, _event| {
+            // Stay in the tray when the last webview is destroyed. Explicit exits have a code.
+            if let tauri::RunEvent::ExitRequested {
+                code: None,
+                ref api,
+                ..
+            } = _event
+            {
+                api.prevent_exit();
+            }
             #[cfg(windows)]
             if let Some(state) = &confirmation {
                 match _event {

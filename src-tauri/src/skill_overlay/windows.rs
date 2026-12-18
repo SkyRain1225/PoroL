@@ -11,41 +11,63 @@ use tokio::{
 
 use super::{ButtonRect, Game, Overlay, Skill, button_rect, window_rect};
 
-pub fn start(app: &AppHandle) -> tauri::Result<()> {
-    let window =
-        WebviewWindowBuilder::new(app, "skill-overlay", WebviewUrl::App("index.html".into()))
-            .visible(false)
-            .focused(false)
-            .focusable(false)
-            .transparent(true)
-            .decorations(false)
-            .shadow(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .resizable(false)
-            .inner_size(1.0, 1.0)
-            .build()?;
-    window.set_ignore_cursor_events(true)?;
+fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let window = WebviewWindowBuilder::new(
+        app,
+        "skill-overlay",
+        WebviewUrl::App("skill-overlay.html".into()),
+    )
+    .visible(false)
+    .focused(false)
+    .focusable(false)
+    .transparent(true)
+    .decorations(false)
+    .shadow(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(false)
+    .inner_size(1.0, 1.0)
+    .build()?;
+    if let Err(error) = window.set_ignore_cursor_events(true) {
+        let _ = window.destroy();
+        return Err(error);
+    }
+    Ok(window)
+}
 
+pub fn start(app: &AppHandle) {
     let overlay = app.state::<Overlay>();
     tauri::async_runtime::spawn(run(
-        window,
+        app.clone(),
         overlay.game.subscribe(),
         overlay.enabled.subscribe(),
     ));
-    Ok(())
 }
 
 async fn run(
-    window: WebviewWindow,
+    app: AppHandle,
     mut games: watch::Receiver<Option<std::sync::Arc<Game>>>,
-    enabled: watch::Receiver<bool>,
+    mut enabled: watch::Receiver<bool>,
 ) {
     let Ok(live) = LiveClient::new() else { return };
     loop {
-        let game = match games.wait_for(Option::is_some).await {
-            Ok(game) => game.as_ref().unwrap().clone(),
-            Err(_) => return,
+        if enabled.wait_for(|on| *on).await.is_err() {
+            return;
+        }
+        let game = games.borrow_and_update().clone();
+        let Some(game) = game else {
+            tokio::select! {
+                result = games.changed() => if result.is_err() { return; },
+                result = enabled.changed() => if result.is_err() { return; },
+            }
+            continue;
+        };
+        let handle = app.clone();
+        let Ok(Ok(window)) = tauri::async_runtime::spawn_blocking(move || build(&handle)).await
+        else {
+            eprintln!("Could not create skill overlay");
+            sleep(Duration::from_secs(2)).await;
+            continue;
         };
         let run_game = async {
             let plan = game
@@ -72,27 +94,21 @@ async fn run(
                 };
                 let (update, skill) = watch::channel(None);
                 tokio::join!(
-                    poll_skills(&live, &game, &plan, enabled.clone(), update),
-                    draw(
-                        &window,
-                        scale,
-                        game.in_progress.subscribe(),
-                        enabled.clone(),
-                        skill
-                    ),
+                    poll_skills(&live, &game, &plan, update),
+                    draw(&window, scale, game.in_progress.subscribe(), skill),
                 );
             }
             std::future::pending::<()>().await;
         };
-        // Leaving the game also cancels any outstanding loopback request.
+        // Dropping run_game cancels pending HUD queries and skill polling.
         tokio::select! {
             biased;
-            changed = games.changed() => {
-                place(&window, None).await;
-                if changed.is_err() { return; }
-            }
+            _ = games.changed() => {}
+            _ = enabled.changed() => {}
             _ = run_game => {}
         }
+        place(&window, None).await;
+        let _ = window.destroy();
     }
 }
 
@@ -100,7 +116,6 @@ async fn poll_skills(
     live: &LiveClient,
     game: &Game,
     plan: &super::Plan,
-    mut enabled: watch::Receiver<bool>,
     update: watch::Sender<Option<Skill>>,
 ) {
     let mut playing = game.in_progress.subscribe();
@@ -110,15 +125,13 @@ async fn poll_skills(
     let mut started = false;
     loop {
         tokio::select! {
-            _ = enabled.changed() => { update.send_replace(None); }
             _ = playing.changed() => { update.send_replace(None); }
             _ = poll.tick() => {
-                if !*enabled.borrow_and_update() || !*playing.borrow_and_update() {
+                if !*playing.borrow_and_update() {
                     continue;
                 }
                 let player = tokio::select! {
                     biased;
-                    _ = enabled.changed() => None,
                     _ = playing.changed() => None,
                     result = async {
                         if !started {
@@ -141,7 +154,6 @@ async fn draw(
     window: &WebviewWindow,
     scale: f64,
     playing: watch::Receiver<bool>,
-    enabled: watch::Receiver<bool>,
     skill: watch::Receiver<Option<Skill>>,
 ) {
     let mut frames = interval(Duration::from_millis(100));
@@ -149,13 +161,21 @@ async fn draw(
     let mut shown = false;
     loop {
         frames.tick().await;
-        let target = if *enabled.borrow() && *playing.borrow() {
+        let target = if *playing.borrow() {
             (*skill.borrow()).map(|skill| (scale, skill))
         } else {
             None
         };
         if target.is_some() || shown {
-            shown = place(window, target).await;
+            let visible = place(window, target).await;
+            if visible != shown {
+                let _ = window.eval(if visible {
+                    "document.documentElement.classList.add('active')"
+                } else {
+                    "document.documentElement.classList.remove('active')"
+                });
+            }
+            shown = visible;
         }
     }
 }

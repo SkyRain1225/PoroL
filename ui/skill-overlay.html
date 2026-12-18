@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <title>스킬 추천</title>
+    <style>
+      body { margin: 0; overflow: hidden; }
+      .skill-overlay { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+      .skill-overlay svg { position: absolute; inset: 0; width: 100%; height: 100%; animation: 720ms cubic-bezier(.37, 0, .63, 1) infinite alternate; }
+      .skill-overlay .skill-overlay-glow { animation-name: skill-overlay-pulse; will-change: opacity; }
+      .skill-overlay-glow g rect { fill: #29b9ff; opacity: .95; }
+      .skill-overlay .skill-overlay-arrow { fill: #a5e4ff; animation-name: skill-overlay-bob; will-change: transform; }
+      /* The glow keeps its size and is brightest while the arrow is down. -4.9% is 11 of the 225 viewBox units. */
+      @keyframes skill-overlay-bob { from { transform: translateY(-4.9%); } to { transform: translateY(0); } }
+      @keyframes skill-overlay-pulse { from { opacity: .55; } to { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { .skill-overlay .skill-overlay-glow, .skill-overlay .skill-overlay-arrow { animation: none; } }
+      html:not(.active) .skill-overlay svg { animation-play-state: paused; }
+    </style>
+  </head>
+  <body>
+    <!-- Matched to window_rect in src-tauri/src/skill_overlay.rs. -->
+    <div class="skill-overlay" aria-hidden="true">
+      <svg class="skill-overlay-glow" viewBox="-30 -95 160 225" preserveAspectRatio="none">
+        <defs>
+          <filter id="skill-overlay-blur" x="-60%" y="-60%" width="220%" height="220%">
+            <feGaussianBlur stdDeviation="10" />
+          </filter>
+          <mask id="skill-overlay-outside" maskUnits="userSpaceOnUse" x="-40" y="-40" width="180" height="180">
+            <rect x="-40" y="-40" width="180" height="180" fill="#fff" />
+            <rect x="0" y="0" width="100" height="100" rx="6" fill="#000" />
+          </mask>
+        </defs>
+        <g mask="url(#skill-overlay-outside)">
+          <rect x="-11" y="-11" width="122" height="122" rx="16" filter="url(#skill-overlay-blur)" />
+        </g>
+      </svg>
+      <svg class="skill-overlay-arrow" viewBox="-30 -95 160 225" preserveAspectRatio="none">
+        <path d="M35 -18.5L65 -18.5L50 0Z" />
+      </svg>
+    </div>
+  </body>
+</html>

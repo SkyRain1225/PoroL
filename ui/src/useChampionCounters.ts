@@ -199,12 +199,19 @@ export function useChampionCounters(
       pump();
     });
 
+    let interval: number | undefined;
     function updateVisibility() {
       const show = visibility.current.visible && !document.hidden;
       if (show === observing) return;
       observing = show;
       ready = false;
+      window.clearInterval(interval);
       if (show) {
+        refreshDue = true;
+        interval = window.setInterval(() => {
+          refreshDue = true;
+          pump();
+        }, refreshInterval);
         for (const row of Array.from(rows)) observer.observe(row);
       } else {
         observer.disconnect();
@@ -228,10 +235,6 @@ export function useChampionCounters(
     visibility.current.update = updateVisibility;
     document.addEventListener('visibilitychange', updateVisibility);
     updateVisibility();
-    const interval = window.setInterval(() => {
-      refreshDue = true;
-      pump();
-    }, refreshInterval);
     return () => {
       active = false;
       visibility.current.update = () => {};

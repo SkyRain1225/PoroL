@@ -1,10 +1,9 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { loadPreferences } from './preferences';
 import { App } from './App';
 import { mockTierApi } from './api/mockTierApi';
 import { tauriTierApi } from './api/tauriTierApi';
-import { SkillOverlay } from './SkillOverlay';
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 import './styles.css';
 
@@ -36,15 +35,21 @@ const root = document.getElementById('root');
 
 if (root) {
   const useTauri = '__TAURI_INTERNALS__' in window;
-  const showOverlay = useTauri && getCurrentWindow().label === 'skill-overlay';
-  if (showOverlay) document.documentElement.classList.add('skill-overlay-window');
-
-  createRoot(root).render(
-    <StrictMode>
-      {showOverlay ? <SkillOverlay /> : <App
-        api={useTauri ? tauriTierApi : mockTierApi}
-        sourceLabel={useTauri ? undefined : '예시 데이터'}
-      />}
-    </StrictMode>,
-  );
+  void loadPreferences().then(initialPreferences => {
+    createRoot(root).render(
+      <StrictMode>
+        <App
+          api={useTauri ? tauriTierApi : mockTierApi}
+          initialPreferences={initialPreferences}
+          sourceLabel={useTauri ? undefined : '예시 데이터'}
+        />
+      </StrictMode>,
+    );
+  }).catch(() => {
+    root.textContent = '설정을 불러오지 못했습니다. 다시 시도해 주세요.';
+    const retry = document.createElement('button');
+    retry.textContent = '다시 시도';
+    retry.onclick = () => window.location.reload();
+    root.append(retry);
+  });
 }

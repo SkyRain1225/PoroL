@@ -1,5 +1,6 @@
+use std::time::{Duration, Instant};
 use tauri::{
-    AppHandle, Manager, State,
+    AppHandle, Emitter, Manager, State, WebviewWindowBuilder,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
@@ -7,8 +8,31 @@ use tauri_plugin_autostart::ManagerExt;
 use tokio::sync::watch;
 
 pub const BACKGROUND: &str = "--background";
-// None until the webview supplies its persisted preference, even on a hidden start.
+// None until native settings are loaded or the legacy settings have been imported.
 pub type Preference = watch::Sender<Option<bool>>;
+
+#[derive(Default)]
+pub struct MainWindow {
+    pub ready: watch::Sender<bool>,
+    idle: std::sync::Mutex<Idle>,
+}
+
+#[derive(Default)]
+struct Idle {
+    since: Option<Instant>,
+    migrating: bool,
+}
+
+impl Idle {
+    fn expired(&mut self, disconnected: bool, now: Instant) -> bool {
+        if !disconnected {
+            *self = Self::default();
+            return false;
+        }
+        self.migrating
+            || now.duration_since(*self.since.get_or_insert(now)) >= Duration::from_secs(180)
+    }
+}
 
 #[cfg(windows)]
 pub fn instance_lock_file(name: &str) -> std::io::Result<std::fs::File> {
@@ -66,7 +90,6 @@ fn enable_startup(app: &AppHandle) -> Result<(), tauri_plugin_autostart::Error> 
     Ok(())
 }
 
-#[tauri::command]
 pub fn set_auto_launch(
     enabled: bool,
     app: AppHandle,
@@ -92,17 +115,82 @@ pub fn set_auto_launch(
     Ok(())
 }
 
-pub fn open(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+pub fn ensure(app: &AppHandle, show: bool) -> tauri::Result<()> {
+    let state = app.state::<MainWindow>();
+    let window = if let Some(window) = app.get_webview_window("main") {
+        window
+    } else {
+        let config = &app.config().app.windows[0];
+        state.ready.send_replace(false);
+        WebviewWindowBuilder::from_config(app, config)?.build()?
+    };
+    if show {
+        *state.idle.lock().unwrap() = Idle::default();
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+        let _ = window.emit("main-visible", true);
     }
+    Ok(())
+}
+
+pub fn open(app: &AppHandle) {
+    schedule_open(app, true);
+}
+
+pub fn schedule_open(app: &AppHandle, show: bool) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Err(e) = ensure(&handle, show) {
+            eprintln!("Could not open main window: {e}");
+        }
+    });
+}
+
+pub fn migrate_hidden(app: &AppHandle) -> tauri::Result<()> {
+    app.state::<MainWindow>().idle.lock().unwrap().migrating = true;
+    ensure(app, false)
+}
+
+// Called after each lockfile check. Only a confirmed absence counts as idle.
+pub fn check_idle(app: &AppHandle, disconnected: bool) {
+    let state = app.state::<MainWindow>();
+    if !disconnected {
+        *state.idle.lock().unwrap() = Idle::default();
+        return;
+    }
+    if app.get_webview_window("main").is_none() {
+        return;
+    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(window) = handle.get_webview_window("main") else {
+            return;
+        };
+        let state = handle.state::<MainWindow>();
+        if !state
+            .idle
+            .lock()
+            .unwrap()
+            .expired(matches!(window.is_visible(), Ok(false)), Instant::now())
+        {
+            return;
+        }
+        let guard = handle.state::<crate::InstallGuard>();
+        let Ok(_permit) = guard.0.try_acquire() else {
+            return;
+        };
+        if window.destroy().is_ok() {
+            *state.idle.lock().unwrap() = Idle::default();
+            state.ready.send_replace(false);
+        }
+    });
 }
 
 pub fn close(window: &tauri::Window) {
     if *window.state::<Preference>().borrow() == Some(true) {
         let _ = window.hide();
+        let _ = window.emit("main-visible", false);
     } else {
         window.app_handle().exit(0);
     }
@@ -138,4 +226,33 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     }
     tray.build(app)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requires_three_continuous_minutes_hidden_and_disconnected() {
+        let mut idle = Idle::default();
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        assert!(!idle.expired(true, start));
+        assert!(!idle.expired(true, at(179)));
+        assert!(!idle.expired(false, at(180)));
+        assert!(!idle.expired(true, at(181)));
+        assert!(!idle.expired(true, at(360)));
+        assert!(idle.expired(true, at(361)));
+    }
+
+    #[test]
+    fn hidden_migration_releases_immediately_unless_client_connected() {
+        let mut idle = Idle {
+            migrating: true,
+            ..Idle::default()
+        };
+        assert!(idle.expired(true, Instant::now()));
+        assert!(!idle.expired(false, Instant::now()));
+        assert!(!idle.expired(true, Instant::now()));
+    }
 }

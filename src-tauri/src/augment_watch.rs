@@ -1,6 +1,5 @@
 use crate::skill_overlay::Overlay;
 
-#[tauri::command]
 pub fn set_augment_overlay_enabled(enabled: bool, state: tauri::State<'_, Overlay>) {
     state.augment_enabled.send_if_modified(|current| {
         let changed = *current != enabled;
