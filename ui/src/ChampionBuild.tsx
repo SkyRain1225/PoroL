@@ -8,10 +8,10 @@ import { Section as BuildSection } from './ChampionDetailScreen';
 import { BuildSections, displayedSkillOrder, RiftHeaderBuild } from './BuildSections';
 import { riftItemSet, useItemSetApplication, type ItemSetApplication } from './itemSet';
 import { createBoundedCache, tierCacheKey } from './api/tierCache';
-import { portraitUrl, recoverPortrait } from './portrait';
+import { portraitUrl, recoverPortrait, revealPortrait, showCachedPortrait } from './portrait';
 import { TitleBar } from './TitleBar';
 import { PatchHistoryDrawer } from './PatchHistory';
-import { ArenaTierBadge, AugmentTooltip } from './Arena';
+import { ArenaTierBadge } from './Arena';
 import { DetailBuildHeaderSkeleton, DetailSkeletonBox } from './Skeleton';
 import { SpellApplication, type SpellApplyOptions } from './spellApply';
 
@@ -506,7 +506,7 @@ type MatchupKind = 'weak' | 'strong' | 'synergy';
 type MatchupRow = RiftOpponent & { synergy?: number };
 type SynergyLane = RiftSynergyGroup['lane'];
 type ChampionTiers = Map<number, number>;
-const matchupTitles = { weak: '카운터 챔피언', strong: '상대하기 쉬운', synergy: '듀오 시너지' };
+const matchupTitles = { weak: '카운터 챔피언', strong: '유리한 챔피언', synergy: '듀오 시너지' };
 const synergyTabs: Partial<Record<Lane, { lane: SynergyLane; label: string }[]>> = {
   jungle: [{ lane: 'mid', label: '미드' }, { lane: 'support', label: '서포터' }],
   support: [{ lane: 'bottom', label: '원딜' }, { lane: 'jungle', label: '정글' }],
@@ -516,52 +516,76 @@ function toChampionTiers(rows: TierEntry[]): ChampionTiers {
   return new Map(rows.map(({ championId, tier, isOp }) => [championId, isOp ? 0 : tier]));
 }
 
-function MatchupGrid({ kind, rows, data, championTiers, controls, loading, onOpen }: {
-  kind: MatchupKind; rows: MatchupRow[]; data?: GameData; championTiers?: ChampionTiers;
+// Keeps opponents that play the entered lane (present in that lane's tier list).
+function laneOpponents(rows: MatchupRow[], tiers?: ChampionTiers) {
+  if (!tiers) return [];
+  const inLane = rows.filter(row => tiers.has(row.championId));
+  return inLane.length > 0 ? inLane : rows;
+}
+
+type MatchupSortKey = 'games' | 'winRate' | 'synergy';
+
+function MatchupGrid({ kind, rows, data, championTiers, controls, loading, onOpen, swapKey, swapFrom }: {
+  swapKey?: string; swapFrom?: string; kind: MatchupKind; rows: MatchupRow[]; data?: GameData; championTiers?: ChampionTiers;
   controls?: ReactNode; loading?: boolean; onOpen?: (championId: number, name: string) => void;
 }) {
   const titleId = useId();
   const isSynergy = kind === 'synergy';
+  const [sort, setSort] = useState<{ key: MatchupSortKey; desc: boolean }>();
   const sortValue = (row: MatchupRow) => isSynergy ? (row.synergy ?? -1) : row.winRate;
   const direction = kind === 'weak' ? 1 : -1;
-  const limit = 6;
-  const shown = [...rows].sort((a, b) => direction * (sortValue(a) - sortValue(b))).slice(0, limit);
+  const sorted = [...rows].sort((a, b) => {
+    if (!sort) return direction * (sortValue(a) - sortValue(b));
+    const pick = (row: MatchupRow) => sort.key === 'games' ? (row.games ?? -1) : sort.key === 'synergy' ? (row.synergy ?? -1) : row.winRate;
+    return (sort.desc ? -1 : 1) * (pick(a) - pick(b));
+  });
+  const shown = sorted;
   const showSkeleton = loading && shown.length === 0;
+  const toggleSort = (key: MatchupSortKey) => setSort(current => ({ key, desc: current?.key === key ? !current.desc : true }));
+  const activeKey: MatchupSortKey = sort?.key ?? (isSynergy ? 'synergy' : 'winRate');
+  const activeDesc = sort ? sort.desc : direction === -1;
+  const sortButton = (key: MatchupSortKey, label: string) => <button type="button" className="rift-matchup-sort" onClick={() => toggleSort(key)}
+    aria-label={`${label} 정렬`} data-active={activeKey === key ? "" : undefined}>
+    {label}<svg className="rift-matchup-sort-icon" viewBox="0 0 8 12" width="8" height="12" aria-hidden="true">
+      <path d="M4 1 7 4.5H1Z" data-on={activeKey === key && !activeDesc ? "" : undefined} />
+      <path d="M4 11 1 7.5H7Z" data-on={activeKey === key && activeDesc ? "" : undefined} />
+    </svg>
+  </button>;
 
   return (
     <section className="build-matchup">
       <div className="build-matchup-heading">
         <h2 id={titleId}>{matchupTitles[kind]}</h2>
-        {controls}
+        <div className="rift-matchup-actions">
+          {controls}
+        </div>
+        {shown.length > 0 && <div className="rift-matchup-head" data-synergy={isSynergy ? "" : undefined}>
+          {isSynergy && sortButton('synergy', '시너지')}{sortButton('games', '게임수')}{sortButton('winRate', '승률')}
+        </div>}
       </div>
-      {shown.length > 0 ? (
-        <ul className="rift-matchup-grid" aria-labelledby={titleId} role="list">
+      {shown.length > 0 ? (<>
+        <ul key={swapKey} className="rift-matchup-grid" data-synergy={isSynergy ? "" : undefined} data-swap={swapKey ? "" : undefined} style={swapFrom ? { "--swap-from": swapFrom } as CSSProperties : undefined} aria-labelledby={titleId} role="list">
           {shown.map(({ championId, games, winRate, synergy }) => {
             const name = data?.champions[championId]?.name ?? `챔피언 ${championId}`;
             const tier = championTiers?.get(championId);
-            const rate = percent.format(winRate);
-            const tip = <span className="mate-tip">
-              <span className="mate-tip-name">
-                <strong>{name}</strong>
-                <small>{games == null ? '—' : count.format(games)} 게임</small>
-              </span>
-              <span className="mate-tip-stat"><small>승률</small><strong>{rate}</strong></span>
-              {isSynergy && <span className="mate-tip-stat">
-                <small>시너지</small><strong>{synergy == null ? '—' : synergyScore.format(synergy)}</strong>
-              </span>}
-            </span>;
             return <li key={championId}>
-              <AugmentTooltip anchorClassName="rift-matchup-anchor" text={tip} tabIndex={-1} onClick={onOpen && (() => onOpen(championId, name))}>
-                <span className="portrait-wrap counter-portrait">
-                  <img className="champion-portrait" src={portraitUrl(championId)} alt={name} width={46} height={46} loading="lazy"
-                    onError={recoverPortrait} />
-                  {tier != null && <ArenaTierBadge tier={tier} />}
+              <button type="button" className="rift-matchup-row" onClick={onOpen && (() => onOpen(championId, name))}>
+                <span className="rift-matchup-champ">
+                  <span className="portrait-wrap counter-portrait">
+                    <img className="champion-portrait tier-fade" src={portraitUrl(championId)} alt="" width={46} height={46} loading="lazy"
+                      decoding="async" ref={showCachedPortrait} onLoad={revealPortrait} onError={recoverPortrait} />
+                    {tier != null && <ArenaTierBadge tier={tier} />}
+                  </span>
+                  <span className="rift-matchup-name">{name}</span>
                 </span>
-              </AugmentTooltip>
+                {isSynergy && <span className="rift-matchup-synergy" data-win={synergy == null ? undefined : synergy >= 0 ? "high" : "low"}>{synergy == null ? '—' : synergyScore.format(synergy)}</span>}
+                <span className="rift-matchup-games">{games == null ? '—' : count.format(games)}</span>
+                <span className="rift-matchup-rate" data-win={winRate >= 0.5 ? "high" : "low"}>{percent.format(winRate)}</span>
+              </button>
             </li>;
           })}
         </ul>
-      ) : showSkeleton ? <>
+      </>) : showSkeleton ? <>
         <p className="build-sr-only" role="status">불러오는 중입니다…</p>
         <DetailSkeletonBox className="rift-matchup-placeholder" step={3} />
       </> : <p className="rift-matchup-empty">데이터가 없습니다.</p>}
@@ -569,7 +593,8 @@ function MatchupGrid({ kind, rows, data, championTiers, controls, loading, onOpe
   );
 }
 
-function SynergyGrid({ lane, groups, data, loadTiers, onOpen }: {
+function SynergyGrid({ lane, groups, data, loadTiers, onOpen, icons }: {
+  icons: readonly { id: Lane; icon: string }[];
   lane: Lane; groups?: RiftSynergyGroup[]; data?: GameData; onOpen?: (championId: number, name: string, lane: Lane) => void;
   loadTiers: (lane: SynergyLane) => Promise<ChampionTiers | undefined>;
 }) {
@@ -591,9 +616,13 @@ function SynergyGrid({ lane, groups, data, loadTiers, onOpen }: {
   return <MatchupGrid kind="synergy" rows={activeGroup?.rows ?? []} data={data} loading={groups === undefined}
     onOpen={onOpen && activeLane ? (id, name) => onOpen(id, name, activeLane) : undefined}
     championTiers={activeLane ? tiersByLane[activeLane] : undefined}
+    swapKey={selectedLane}
+    swapFrom={selectedLane ? (tabs?.findIndex(({ lane }) => lane === selectedLane) ? "1rem" : "-1rem") : undefined}
     controls={tabs && <div className="build-tabs build-synergy-tabs" role="group" aria-label="듀오 라인 선택">
       {tabs.map(({ lane, label }) => <button key={lane} type="button" aria-pressed={lane === activeLane} disabled={!groups}
-        onClick={() => setSelectedLane(lane)}>{label}</button>)}
+        aria-label={label} onClick={() => setSelectedLane(lane)}>
+        <span className="lane-icon" aria-hidden="true" style={{ maskImage: `url("${icons.find(({ id }) => id === lane)?.icon}")` }} />
+      </button>)}
     </div>} />;
 }
 
@@ -876,11 +905,11 @@ function ChampionBuildScreen({ api, selection, lanes, tier, version, onBack, lcu
       )}
       {data && (
         <div className="build-matchups rift-matchups-box" key={query.lane}>
-          <MatchupGrid kind="weak" rows={data.weak} data={assetsData} championTiers={opponentTiers}
+          <MatchupGrid kind="weak" rows={laneOpponents(data.weak, opponentTiers)} loading={!opponentTiers} data={assetsData} championTiers={opponentTiers}
             onOpen={onOpenChampion && ((id, name) => onOpenChampion(id, name, query.lane))} />
-          <MatchupGrid kind="strong" rows={data.strong} data={assetsData} championTiers={opponentTiers}
+          <MatchupGrid kind="strong" rows={laneOpponents(data.strong, opponentTiers)} loading={!opponentTiers} data={assetsData} championTiers={opponentTiers}
             onOpen={onOpenChampion && ((id, name) => onOpenChampion(id, name, query.lane))} />
-          <SynergyGrid key={requestKey} lane={query.lane} data={assetsData} onOpen={onOpenChampion} loadTiers={loadSynergyTiers}
+          <SynergyGrid key={requestKey} icons={lanes} lane={query.lane} data={assetsData} onOpen={onOpenChampion} loadTiers={loadSynergyTiers}
             groups={synergy?.request === synergyRequest ? synergy.groups : undefined} />
         </div>
       )}

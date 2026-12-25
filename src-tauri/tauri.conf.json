@@ -1,6 +1,6 @@
 {
   "productName": "PoroL",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "identifier": "com.porol.app",
   "build": {
     "frontendDist": "../ui/dist",

@@ -7,7 +7,7 @@ import { mockTierApi } from './api/mockTierApi';
 import { openOfficialPatchNotes, tauriTierApi } from './api/tauriTierApi';
 import { tierCacheKey, useCachedTierQuery } from './api/tierCache';
 import type { PatchNoteChange } from './api/tierApi';
-import { portraitUrl, recoverPortrait } from './portrait';
+import { portraitUrl, recoverPortrait, revealPortrait, showCachedPortrait } from './portrait';
 import { useIcons } from './augmentIcons';
 import { loadHomeArtPick } from './homeArtPick';
 
@@ -119,7 +119,7 @@ function HomePatchNotes({ onOpenChampion }: { onOpenChampion?: OpenChampion }) {
           return (
             <li className="home-note" key={`${change.title}-${changeIndex}`}>
               <div className="home-note-heading">
-                {icon && <img className="home-note-icon" src={icon} alt="" width={32} height={32}
+                {icon && <img className="home-note-icon tier-fade" decoding="async" ref={showCachedPortrait} onLoad={revealPortrait} src={icon} alt="" width={32} height={32}
                   onError={(event) => { event.currentTarget.hidden = true; }} />}
                 {!grouped && <span className="patch-label" data-label={change.type}>{patchLabel(change.type)}</span>}
                 <h3>{change.title || '패치 변경 사항'}{change.mode && <small> ({change.mode})</small>}</h3>
@@ -299,7 +299,7 @@ function HomeChampionCell({ change, championId, badge, loading, onOpen }: {
         onMouseEnter={positionTooltip} onFocus={positionTooltip}>
         <span className="home-champion-portrait" aria-hidden="true">
           {championId !== undefined && championId !== failedId ? (
-            <img src={portraitUrl(championId)} alt=""
+            <img className="tier-fade" src={portraitUrl(championId)} alt="" decoding="async" ref={showCachedPortrait} onLoad={revealPortrait}
               onError={(e) => { if (e.currentTarget.src.startsWith("http://portrait.localhost/")) recoverPortrait(e); else setFailedId(championId); }} />
           ) : loading ? <span className="home-champion-skeleton" />
             : <span className="home-champion-fallback">{name[0]}</span>}
@@ -319,7 +319,7 @@ function HomeChampionCell({ change, championId, badge, loading, onOpen }: {
             return (
               <article className="patch-change" key={key} data-label={label} data-skill={showIcon ? skill : undefined}>
                 {showIcon && (
-                  <img className="patch-skill" alt=""
+                  <img className="patch-skill tier-fade" ref={showCachedPortrait} onLoad={revealPortrait} alt=""
                     src={`https://cdn.communitydragon.org/latest/champion/${championId}/ability-icon/${skill}`}
                     onError={({ currentTarget }) => { currentTarget.style.visibility = 'hidden'; }} />
                 )}

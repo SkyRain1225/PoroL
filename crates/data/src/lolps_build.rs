@@ -375,6 +375,7 @@ fn apply_spellitem(build: &mut RiftBuild, body: &str, query: CounterQuery) -> bo
 }
 
 const MIN_VERSUS_GAMES: u32 = 100;
+const MATCHUP_POOL: usize = 20;
 
 /// Win rate of `champion` against one lane opponent (fraction 0..1).
 #[derive(Serialize)]
@@ -417,8 +418,8 @@ fn versus_row(body: &str, opponent: u32) -> Option<LaneMatchup> {
     })
 }
 
-/// Replaces the 5-entry matchup lists with the full versus table: the six
-/// lowest win rates are counters, the six highest are easy matchups.
+/// Replaces the 5-entry matchup lists with the full versus table: the lower
+/// half by win rate are counters, the upper half easy matchups.
 fn apply_versus(build: &mut RiftBuild, body: &str) -> bool {
     let Ok(response) = serde_json::from_str::<Value>(body) else {
         return false;
@@ -452,8 +453,9 @@ fn apply_versus(build: &mut RiftBuild, body: &str) -> bool {
         rows.truncate(12);
     }
     rows.sort_by(|a, b| a.win_rate.total_cmp(&b.win_rate));
-    let weak_len = rows.len().div_ceil(2).min(6);
-    let strong_len = (rows.len() - weak_len).min(6);
+    // The UI keeps only opponents that play this lane, then shows six of each.
+    let weak_len = rows.len().div_ceil(2).min(MATCHUP_POOL);
+    let strong_len = (rows.len() - weak_len).min(MATCHUP_POOL);
     let mut strong = rows.split_off(rows.len() - strong_len);
     strong.reverse();
     rows.truncate(weak_len);
@@ -1020,13 +1022,13 @@ mod tests {
     }
 
     #[test]
-    fn versus_fills_six_weak_and_six_strong() {
+    fn versus_splits_into_weak_and_strong_pools() {
         let mut build = parse(BODY, query()).unwrap();
         assert!(apply_versus(&mut build, &versus_body(20)));
         let weak: Vec<_> = build.weak.iter().map(|o| o.champion_id).collect();
         let strong: Vec<_> = build.strong.iter().map(|o| o.champion_id).collect();
-        assert_eq!(weak, [11, 12, 13, 14, 15, 16]);
-        assert_eq!(strong, [30, 29, 28, 27, 26, 25]);
+        assert_eq!(weak, [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+        assert_eq!(strong, [30, 29, 28, 27, 26, 25, 24, 23, 22, 21]);
     }
 
     #[test]

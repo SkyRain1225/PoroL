@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PatchChange, TierApi } from './api/tierApi';
 import errorEmote from './assets/patch/error-poro.png';
+import { revealPortrait, showCachedPortrait } from './portrait';
 
 const labels: Record<string, string> = {
   buff: '버프', nerf: '너프', adjust: '조정', mixed: '복합', removed: '삭제', new: '신규',
@@ -55,6 +56,18 @@ export function PatchHistoryDrawer({ api, championId, name, onClose }: Props) {
     if (runes) dialog.style.width = `${window.innerWidth - runes.getBoundingClientRect().left}px`;
     dialog.showModal();
     dialog.focus(); // 열자마자 닫기 버튼에 파란 테두리가 생기지 않게
+  }, []);
+
+  useEffect(() => {
+    // 마우스 뒤로가기(4번째) 버튼은 빌드 화면이 아니라 이 서랍만 닫는다.
+    function onMouseUp(event: MouseEvent) {
+      if (event.button !== 3) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setClosing(true);
+    }
+    window.addEventListener('mouseup', onMouseUp, true);
+    return () => window.removeEventListener('mouseup', onMouseUp, true);
   }, []);
 
   useEffect(() => {
@@ -156,7 +169,9 @@ export function PatchHistoryDrawer({ api, championId, name, onClose }: Props) {
                   <article className="patch-change" data-label={change.label ?? undefined} data-skill={skill} key={index}>
                     {skill && (
                       <img
-                        className="patch-skill"
+                        className="patch-skill tier-fade"
+                        ref={showCachedPortrait}
+                        onLoad={revealPortrait}
                         src={`https://cdn.communitydragon.org/latest/champion/${championId}/ability-icon/${skill}`}
                         alt=""
                         onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }}

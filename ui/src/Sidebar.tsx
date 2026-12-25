@@ -68,6 +68,7 @@ export function Sidebar({ mode, aramDisabled, onModeChange, home = false, onHome
           <rect x="3" y="5" width="18" height="12" rx="2" />
           <path className={ownGameLoaded ? 'is-active' : undefined} d="M12 8v6M7 9h2m-2 4h2m6-4h2m-2 4h2" />
           <path d="M9 20h6" />
+          {(ownGameLoaded) && <circle className="tier-sidebar-onair" cx="20" cy="4.5" r="3" />}
         </svg>
         <span className="tier-sidebar-tip" aria-hidden="true">인게임 정보</span>
       </button>

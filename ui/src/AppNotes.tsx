@@ -36,7 +36,7 @@ const places = {
 export type NotesPlace = keyof typeof places;
 
 type Preview =
-  | 'win' | 'build' | 'search' | 'lanes' | 'notification'
+  | 'win' | 'build' | 'matchup' | 'search' | 'lanes' | 'notification'
   | 'home' | 'matches' | 'ingame' | 'history' | 'aram' | 'overlay' | 'improvements'
   | 'augments' | 'redetect' | 'bench' | 'fix'
   | 'settings' | 'select'
@@ -46,6 +46,29 @@ type Section = { go?: NotesPlace; preview: Preview; title: string; tag: keyof ty
 type Release = { version: string; headline: string; date?: string; intro: string; sections: Section[] };
 
 const releases: Release[] = [
+  {
+    version: '0.1.8',
+    headline: '상대 챔피언 비교표와 더 부드러운 화면',
+    date: '2026-12-26',
+    intro: '0.1.8 패치에 오신 것을 환영합니다! 이번에는 빌드 탭의 상대 챔피언 비교를 표로 새로 만들고, 홈과 검색 화면의 움직임을 다듬었습니다.',
+    sections: [
+      {
+        title: '상대 챔피언 비교표', tag: 'improved', preview: 'matchup',
+        text: '빌드 탭의 상대 챔피언 비교를 표로 바꿨습니다. 항목 이름을 눌러 정렬할 수 있고, 표가 길면 박스 안에서 스크롤됩니다.',
+        items: [
+          '카운터·유리한 챔피언과 듀오 시너지의 게임수·승률 머리글에 정렬 화살표를 달았습니다. 지금 기준으로 정렬된 항목은 화살표가 밝게 표시됩니다.',
+          '승률은 파란색과 빨간색, 시너지는 초록색과 회색으로 구분해 한눈에 보입니다.',
+          '시너지 점수 열을 추가하고, 줄마다 배경색을 번갈아 넣어 읽기 쉽게 했습니다.',
+          '라인 필터를 쓸 수 있고, 불러오는 동안에는 자리 표시가 나옵니다.',
+          '시너지는 라인별 탭으로 나뉘며, 탭을 바꿀 때 부드럽게 전환됩니다.',
+        ],
+      },
+      {
+        title: '기타 애니메이션 수정', tag: 'improved', preview: 'improvements',
+        text: '홈 화면과 검색 결과 없음 화면 등의 애니메이션을 다듬고, 자잘한 불편을 함께 고쳤습니다.',
+      },
+    ],
+  },
   {
     version: '0.1.7',
     headline: '더 가벼워진 PoroL',
@@ -373,6 +396,18 @@ function NotesPreview({ preview }: { preview: Preview }) {
           </div>
         </div>
       </>;
+      break;
+    case 'matchup':
+      content = (
+        <div className="app-notes-preview-table">
+          <div className="app-notes-preview-table-head"><span>챔피언</span><span>게임수</span><span>승률 ▾</span></div>
+          {[[103, '56%', 'win'], [222, '53%', 'win'], [64, '47%', 'loss']].map(([id, rate, side]) => (
+            <div className="app-notes-preview-table-row" key={id}>
+              <PreviewPortrait id={id as number} /><span className="bar" /><span>{'12'.concat(String(id).slice(-1))}</span><strong className={String(side)}>{rate}</strong>
+            </div>
+          ))}
+        </div>
+      );
       break;
     case 'search':
       content = <>
