@@ -1,11 +1,394 @@
 <!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PoroL</title>
-<style>body{font:16px/1.6 system-ui,sans-serif;max-width:640px;margin:64px auto;padding:0 20px;color:#1d2430}h1{font-weight:500}</style>
-<h1>PoroL</h1>
-<p>PoroL is an independent desktop companion app for League of Legends: champion statistics, recommended builds, summoner search, and display-only overlays.</p>
-<p><a href="https://github.com/SkyRain1225/PoroL">Source code</a> · <a href="https://github.com/SkyRain1225/PoroL/releases/latest">Download</a></p>
-<p><small>PoroL isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</small></p>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1f2531">
+  <meta name="description" content="챔피언 빌드, 룬·아이템 세트 적용, 아수라장 증강 티어 오버레이를 한곳에서. Windows용 롤 보조 프로그램 PoroL.">
+  <title>PoroL | 챔피언 선택부터 인게임까지, 롤 보조 프로그램</title>
+  <link rel="icon" href="img/porol.png" type="image/png">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/wanteddev/wanted-sans@v1.0.3/packages/wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.min.css">
+  <style>
+    :root {
+      color-scheme: dark;
+      --paper: #1f2531;
+      --ink: #e8ecf4;
+      --muted: #a6b0c2;
+      --blue: #1f6fe0;
+      --blue-dark: #86b6ff;
+      --line: #3a4559;
+      --radius: 14px;
+      --gutter: clamp(1rem, 4vw, 3.5rem);
+      --section-space: clamp(3.5rem, 6vw, 5.5rem);
+      font-family: "Wanted Sans Variable", system-ui, sans-serif;
+      scrollbar-color: var(--muted) var(--paper);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 0.9375rem;
+      line-height: 1.65;
+      word-break: keep-all;
+      overflow-wrap: anywhere;
+    }
+
+    ::selection { background: var(--blue); color: white; }
+    .augment ::selection { background: white; color: var(--paper); }
+
+    :focus-visible {
+      outline: 3px solid var(--blue-dark);
+      outline-offset: 4px;
+    }
+
+    h1, h2, h3 {
+      margin: 0;
+      font-weight: 800;
+      line-height: 1.22;
+      letter-spacing: -0.035em;
+      text-wrap: balance;
+    }
+
+    h1 { font-size: clamp(2.125rem, 4.2vw, 3.25rem); }
+    h2 { font-size: clamp(1.5rem, 2.6vw, 2.125rem); }
+    h3 { font-size: clamp(1.25rem, 1.8vw, 1.5rem); }
+
+    p {
+      max-inline-size: 65ch;
+      margin: 0;
+      color: var(--muted);
+    }
+
+    a {
+      color: var(--blue-dark);
+      text-underline-offset: 0.22em;
+    }
+
+    a:hover { color: var(--ink); }
+
+    img {
+      display: block;
+      max-inline-size: 100%;
+      block-size: auto;
+    }
+
+    .wrap {
+      inline-size: min(78rem, 100% - 2 * var(--gutter));
+      margin-inline: auto;
+    }
+
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem 1.5rem;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      min-block-size: 44px;
+      gap: 0.55rem;
+      color: var(--ink);
+      font-size: 1.125rem;
+      font-weight: 800;
+      line-height: 1;
+      text-decoration: none;
+    }
+
+    .brand img { inline-size: 30px; }
+
+    .cta {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-block-size: 46px;
+      padding: 0.7rem 1.35rem;
+      border-radius: var(--radius);
+      background: var(--blue);
+      color: white;
+      font-weight: 800;
+      text-align: center;
+      text-decoration: none;
+    }
+
+    .cta:hover { background: #1a5fc4; color: white; }
+
+    .hero { padding-block: clamp(1.5rem, 3vw, 2.5rem) var(--section-space); text-align: center; }
+    .hero p { margin-inline: auto; }
+    .hero .actions { justify-content: center; margin-block-start: 1.5rem; }
+    .hero .brand { display: flex; justify-content: center; max-inline-size: none; margin: 0 auto 0.875rem; color: var(--ink); }
+    .hero .brand img { inline-size: 40px; }
+    .hero .lead { max-inline-size: 27em; word-break: keep-all; text-wrap: balance; }
+
+    .hero p {
+      max-inline-size: 52ch;
+      margin-block-start: 1.1rem;
+      font-size: clamp(1rem, 1.3vw, 1.125rem);
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.4rem 1.375rem;
+      margin-block-start: 1.75rem;
+    }
+
+    .screen {
+      inline-size: 100%;
+      border: 1px solid #4a566d;
+      border-radius: var(--radius);
+      box-shadow: 0 14px 34px rgb(0 0 0 / 38%);
+    }
+
+    .hero .screen {
+      display: block;
+      max-inline-size: 60rem;
+      margin: clamp(1.75rem, 3vw, 2.5rem) auto 0;
+    }
+
+    .augment {
+      padding-block: var(--section-space);
+      background: #293143;
+    }
+
+    .section-copy p { margin-block-start: 0.9rem; }
+    
+    .augment-media {
+      max-inline-size: 68rem;
+      margin: clamp(2rem, 5vw, 3.75rem) auto 0;
+    }
+
+    .augment-cards {
+      display: flex;
+      justify-content: center;
+      gap: clamp(0.5rem, 3vw, 2rem);
+    }
+
+    .augment-cards img {
+      flex: 0 1 16rem;
+      min-inline-size: 0;
+      block-size: auto;
+      border-radius: var(--radius);
+      filter: drop-shadow(0 14px 28px rgb(0 0 0 / 45%));
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .augment-cards.will-settle {
+        opacity: 0;
+        transform: translateY(-1.25rem);
+        transition: opacity 500ms ease-out, transform 500ms ease-out;
+      }
+
+      .augment-cards.will-settle.is-settled {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    .section { padding-block: var(--section-space); }
+    #patch .version { display: block; margin-block-end: 0.35rem; color: var(--blue-dark); font-size: 0.875rem; }
+    #patch h2 { font-size: clamp(1.375rem, 2.2vw, 1.75rem); }
+    .rule { border-block-start: 1px solid var(--line); }
+
+    .features {
+      display: grid;
+      grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.4fr);
+      align-items: center;
+      gap: clamp(1.5rem, 4vw, 4rem);
+    }
+
+    .details {
+      display: grid;
+      gap: 0.7rem;
+      max-inline-size: 65ch;
+      margin: 1rem 0 0;
+      padding-inline-start: 1.2em;
+      color: var(--muted);
+    }
+
+    .details strong { color: var(--ink); font-weight: 800; }
+    .details li::marker { color: var(--blue-dark); }
+
+    .ingame .screen {
+      max-inline-size: 68rem;
+      margin: clamp(1.5rem, 4vw, 3rem) auto 0;
+    }
+
+    .lookup {
+      display: grid;
+      grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+      align-items: end;
+      gap: clamp(1.5rem, 4vw, 3.75rem);
+      padding-block-end: var(--section-space);
+    }
+
+    .lookup .screen { margin-block-start: 1.5rem; }
+
+    .reading {
+      display: grid;
+      grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+      align-items: center;
+      gap: clamp(1rem, 4vw, 4.5rem);
+    }
+
+    .reading .details { margin-block-start: 0; }
+
+    .closing {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.5rem 2rem;
+      padding-block: clamp(2.5rem, 6vw, 5rem);
+    }
+
+    .footer {
+      border-block-start: 1px solid var(--line);
+      padding-block: 1.5rem;
+      font-size: 0.875rem;
+    }
+
+    .footer-inner { align-items: baseline; flex-wrap: wrap; }
+    .license { color: var(--ink); font-weight: 800; }
+
+    .augment .section-copy,
+    .ingame .section-copy,
+    .lookup .section-copy { text-align: center; }
+    .augment .section-copy p,
+    .ingame .section-copy p,
+    .lookup .section-copy p { margin-inline: auto; }
+    .ingame .screen,
+    .lookup .screen { display: block; max-inline-size: 68rem; margin-inline: auto; }
+    .lookup { grid-template-columns: minmax(0, 1fr); gap: var(--section-space); }
+
+    @media (max-width: 50rem) {
+      .features, .reading { grid-template-columns: 1fr; }
+    }
+
+    </style>
+</head>
+<body>
+  <main>
+    <section class="wrap hero" id="top">
+      <p class="brand"><img src="img/porol.png" width="128" height="128" alt="">PoroL</p>
+      <h1>챔피언만 고르세요.</h1>
+      <p class="lead">룬·스펠·아이템·스킬 순서를 챔피언 선택 화면에서 바로 보여 주는 Windows용 롤 보조 프로그램입니다.</p>
+      <div class="actions">
+        <a class="cta" href="https://github.com/SkyRain1225/PoroL/releases/latest">Windows용 다운로드</a>
+      </div>
+      <img class="screen" src="img/home.png" width="1602" height="950" alt="PoroL 홈 화면" fetchpriority="high">
+    </section>
+
+    <section class="augment" id="augment" aria-labelledby="augment-heading">
+      <div class="wrap">
+        <div class="section-copy">
+          <h2 id="augment-heading">증강 고를 때, 카드 위에서 바로.</h2>
+          <p>아수라장에서 증강 카드가 뜨면 게임 화면 위에 카드별 티어와 순위를 표시합니다. 창을 바꿔 검색할 필요가 없습니다.</p>
+          <p>앱 안에서는 챔피언별 증강체를 티어순으로 훑고 이름으로 검색할 수 있습니다.</p>
+        </div>
+        <figure class="augment-media">
+          <div class="augment-cards">
+            <img src="img/augment-card-growth.png" width="424" height="701" alt="급속 성장 카드에 B티어와 93/200위가 표시된 모습" loading="lazy">
+            <img src="img/augment-card-ray.png" width="424" height="701" alt="감쇠 광선 카드에 A티어와 52/200위가 표시된 모습" loading="lazy">
+            <img src="img/augment-card.png" width="424" height="701" alt="치명적인 공격 카드에 S티어와 30/200위, 추천 표시가 붙은 모습" loading="lazy">
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <section class="wrap section features" id="features">
+      <div class="section-copy">
+        <h2>선택 화면이 열리면 준비가 시작됩니다.</h2>
+        <p>내가 고른 챔피언의 빌드가 자동으로 열립니다. 모드에 따라 지원 범위는 다릅니다.</p>
+        <ul class="details">
+          <li><strong>룬 적용</strong> — 챔피언에 맞는 룬 페이지를 클라이언트에 넣습니다.</li>
+          <li><strong>아이템 세트</strong> — 상점에서 바로 보이는 추천 아이템 세트를 만듭니다.</li>
+          <li><strong>소환사 주문</strong> — 점멸 위치는 D와 F 중에서 고릅니다.</li>
+          <li><strong>매칭 자동 수락</strong> — 0초에서 8초 사이로 지연 시간을 정합니다.</li>
+        </ul>
+      </div>
+      <img class="screen" src="img/build.png" width="1602" height="951" alt="선택한 챔피언의 룬, 아이템, 소환사 주문을 보여 주는 빌드 화면" loading="lazy">
+    </section>
+
+    <section class="wrap section rule ingame">
+      <div class="section-copy">
+        <h2>게임 중에도 한눈에.</h2>
+        <p>소환사의 협곡에서는 아군과 상대 정보를 한 화면에 모아 보여 줍니다.</p>
+      </div>
+      <img class="screen" src="img/ingame.png" width="1602" height="950" alt="아군과 상대 정보를 나란히 표시하는 PoroL 인게임 탭" loading="lazy">
+    </section>
+
+    <section class="wrap lookup">
+      <div class="section-copy">
+        <h2>지금 패치의 챔피언 티어표</h2>
+        <p>협곡은 라인·랭크·패치별로, 칼바람·아수라장·아레나는 모드별 티어표와 빌드를 확인합니다.</p>
+        <img class="screen" src="img/tier-list.png" width="1602" height="950" alt="필터와 챔피언 목록이 보이는 PoroL 티어표" loading="lazy">
+      </div>
+      <div class="section-copy">
+        <h3>전적 검색</h3>
+        <p>소환사 이름으로 전적을 바로 찾아봅니다.</p>
+        <img class="screen" src="img/match-search.png" width="1602" height="950" alt="소환사의 경기 전적을 보여 주는 PoroL 검색 화면" loading="lazy">
+      </div>
+    </section>
+
+    <section class="wrap section rule reading">
+      <h2>무엇을 읽고, 무엇을 하지 않는지</h2>
+      <ul class="details">
+        <li>챔피언 선택 상태는 Riot 클라이언트 API(LCU)로, 게임 중 정보는 라이브 클라이언트 데이터로 읽습니다.</li>
+        <li>증강 카드는 게임 화면을 인식해 찾습니다. 게임 메모리를 읽거나 DLL을 주입하지 않습니다.</li>
+        <li>통계와 이미지는 lol.ps, OP.GG, Data Dragon 등 외부 출처에서 가져옵니다.</li>
+        <li>롤 폴더에는 아이템 세트 파일 하나만 저장하며, 게임 파일은 고치지 않습니다.</li>
+        <li>챔피언 조작을 대신하는 자동 플레이, 상대 스킬 타이머, MMR 계산 기능은 없습니다.</li>
+      </ul>
+    </section>
+
+    <section class="wrap section rule reading" id="patch">
+      <h2><span class="version">0.1.8</span>상대 챔피언 비교표와 더 부드러운 화면</h2>
+      <div>
+        <ul class="details">
+          <li>빌드 탭의 상대 챔피언 비교를 표로 바꿨습니다. 항목 이름을 눌러 정렬할 수 있습니다.</li>
+          <li>듀오 시너지에 점수 열을 추가하고 라인별 탭으로 나눴습니다.</li>
+          <li>홈과 검색 화면의 움직임을 다듬었습니다.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="wrap rule closing">
+      <h2>다음 판부터 함께.</h2>
+      <a class="cta" href="https://github.com/SkyRain1225/PoroL/releases/latest">Windows용 다운로드</a>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <p class="license">MIT 라이선스</p>
+      <p>PoroL은 Riot Games가 보증하거나 후원하지 않으며, League of Legends는 Riot Games의 상표입니다.</p>
+    </div>
+  </footer>
+
+  <script>
+    fetch("https://api.github.com/repos/SkyRain1225/PoroL/releases/latest")
+      .then(r => r.ok ? r.json() : Promise.reject())
+      .then(rel => { var zip = (rel.assets||[]).find(a => /\.zip$/i.test(a.name)); if (!zip) return;
+        document.querySelectorAll("a.cta").forEach(a => a.href = zip.browser_download_url); }).catch(function(){});
+
+    const card = document.querySelector(".augment-cards");
+    if ("IntersectionObserver" in window && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+      const observer = new IntersectionObserver(([entry]) => {
+        if (entry.isIntersecting) {
+          card.classList.add("is-settled");
+          observer.disconnect();
+        } else {
+          card.classList.add("will-settle");
+        }
+      }, { rootMargin: "0px 0px -20% 0px" });
+      observer.observe(card);
+    }
+  </script>
+</body>
 </html>
