@@ -101,13 +101,6 @@
 
     .brand img { inline-size: 30px; }
 
-    .text-link {
-      display: inline-flex;
-      align-items: center;
-      min-block-size: 44px;
-      font-weight: 750;
-    }
-
     .cta {
       display: inline-flex;
       align-items: center;
@@ -124,10 +117,10 @@
 
     .cta:hover { background: #1a5fc4; color: white; }
 
-    .hero { padding-block: clamp(2rem, 4vw, 3rem) var(--section-space); text-align: center; }
+    .hero { padding-block: clamp(1.5rem, 3vw, 2.5rem) var(--section-space); text-align: center; }
     .hero p { margin-inline: auto; }
-    .hero .actions { justify-content: center; }
-    .hero .brand { display: flex; justify-content: center; max-inline-size: none; margin: 0 auto clamp(1.5rem, 3vw, 2.25rem); color: var(--ink); }
+    .hero .actions { justify-content: center; margin-block-start: 1.5rem; }
+    .hero .brand { display: flex; justify-content: center; max-inline-size: none; margin: 0 auto 0.875rem; color: var(--ink); }
     .hero .brand img { inline-size: 40px; }
     .hero .lead { max-inline-size: 27em; word-break: keep-all; text-wrap: balance; }
 
@@ -155,7 +148,7 @@
     .hero .screen {
       display: block;
       max-inline-size: 60rem;
-      margin: clamp(2rem, 4vw, 3rem) auto 0;
+      margin: clamp(1.75rem, 3vw, 2.5rem) auto 0;
     }
 
     .augment {
@@ -239,11 +232,11 @@
     .reading {
       display: grid;
       grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+      align-items: center;
       gap: clamp(1rem, 4vw, 4.5rem);
     }
 
     .reading .details { margin-block-start: 0; }
-    .reading .text-link { margin-block-start: 0.75rem; }
 
     .closing {
       display: flex;
@@ -362,7 +355,6 @@
           <li>듀오 시너지에 점수 열을 추가하고 라인별 탭으로 나눴습니다.</li>
           <li>홈과 검색 화면의 움직임을 다듬었습니다.</li>
         </ul>
-        <a class="text-link" href="https://github.com/SkyRain1225/PoroL/releases">GitHub 릴리스</a>
       </div>
     </section>
 
